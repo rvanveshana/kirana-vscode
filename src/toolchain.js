@@ -516,7 +516,7 @@ async function inspectAndExtractZip(archivePath, stagingDir) {
       '-NoProfile',
       '-NonInteractive',
       '-Command',
-      'Expand-Archive -Force -LiteralPath $env:KIRANA_ZIP_SRC -DestinationPath $env:KIRANA_ZIP_DST',
+      'Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory($env:KIRANA_ZIP_SRC, $env:KIRANA_ZIP_DST)',
     ],
     {
       timeout: 60000,

@@ -376,8 +376,13 @@ test('toolchain: Windows ZIP inspection and extraction via env vars works cleanl
     fs.writeFileSync(path.join(srcDir, 'kirana.exe'), 'dummy-binary');
     execFileSync(
       'powershell',
-      ['-NoProfile', '-NonInteractive', '-Command', 'Compress-Archive -Path $env:ZSRC -DestinationPath $env:ZDST'],
-      { env: { ...process.env, ZSRC: path.join(srcDir, '*'), ZDST: zipPath }, windowsHide: true }
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        'Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory($env:ZSRC, $env:ZDST)',
+      ],
+      { env: { ...process.env, ZSRC: srcDir, ZDST: zipPath }, windowsHide: true }
     );
     await toolchain.inspectAndExtractZip(zipPath, stageDir);
     toolchain.assertNoSymlinksAndContained(stageDir);
