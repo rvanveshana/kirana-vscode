@@ -51,7 +51,7 @@
   "main": "./src/extension.js",
   "browser": "./src/webExtension.js",
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "node --test",
     "package": "vsce package",
     "publish": "vsce publish"
   },
