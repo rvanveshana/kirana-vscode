@@ -1,8 +1,41 @@
 const { execFile } = require('child_process');
 const path = require('path');
-const vscode = require('vscode');
 
+let vscode = null;
+try {
+  vscode = require('vscode');
+} catch (_) {
+  vscode = null;
+}
+
+const LINT_TIMEOUT_MS = 15000;
 let warnedMissing = false;
+
+function pathKey(fsPath, platform = process.platform) {
+  const norm = path.normalize(fsPath);
+  return platform === 'win32' ? norm.toLowerCase() : norm;
+}
+
+function resolveDiagnosticPath(diagFile, cwd, fallbackPath) {
+  if (!diagFile) return fallbackPath ? path.normalize(fallbackPath) : '';
+  if (path.isAbsolute(diagFile)) return path.normalize(diagFile);
+  if (cwd) return path.resolve(cwd, diagFile);
+  return fallbackPath ? path.normalize(fallbackPath) : path.resolve(diagFile);
+}
+
+function computeDiagnosticRange(line, col, lineLength = null, endCol = null) {
+  const lineIdx = Math.max(0, (line || 1) - 1);
+  const rawStart = Math.max(0, (col || 1) - 1);
+  const startCol = typeof lineLength === 'number' ? Math.min(rawStart, lineLength) : rawStart;
+  const desiredEnd = typeof endCol === 'number' && endCol > rawStart ? endCol - 1 : startCol + 20;
+  let computedEnd;
+  if (typeof lineLength === 'number') {
+    computedEnd = lineLength === 0 ? 0 : Math.min(Math.max(startCol + 1, desiredEnd), lineLength);
+  } else {
+    computedEnd = Math.max(startCol + 1, desiredEnd);
+  }
+  return { line: lineIdx, startCol, endCol: computedEnd };
+}
 
 function mapSeverity(sev) {
   if (sev === 'error') return vscode.DiagnosticSeverity.Error;
@@ -12,7 +45,12 @@ function mapSeverity(sev) {
 
 function resolveLinterBin() {
   const cfg = vscode.workspace.getConfiguration('kirana');
-  const configured = (cfg.get('lint.executablePath') || '').trim();
+  let configured = '';
+  if (vscode.workspace.isTrusted) {
+    configured = String(cfg.get('lint.executablePath') || '').trim();
+  } else {
+    configured = String(cfg.inspect('lint.executablePath')?.globalValue || '').trim();
+  }
   if (configured) return configured;
   return process.platform === 'win32' ? 'kiranalint.exe' : 'kiranalint';
 }
@@ -29,22 +67,37 @@ function parseJsonPayload(stdout) {
   if (idx < 0) return null;
   try {
     return JSON.parse(stdout.slice(idx));
-  } catch {
+  } catch (_) {
     return null;
   }
 }
 
-function applyFindings(collection, report, fallbackUri) {
+function lookupLineLength(fsPath, lineIdx) {
+  if (!vscode?.workspace?.textDocuments) return null;
+  const targetKey = pathKey(fsPath);
+  const doc = vscode.workspace.textDocuments.find(
+    (d) => d.uri.scheme === 'file' && pathKey(d.uri.fsPath) === targetKey
+  );
+  if (!doc || lineIdx < 0 || lineIdx >= doc.lineCount) return null;
+  return doc.lineAt(lineIdx).text.length;
+}
+
+function applyFindings(collection, report, cwd, fallbackUri) {
   const byUri = new Map();
-  if (fallbackUri) byUri.set(fallbackUri.fsPath.toLowerCase(), { uri: fallbackUri, list: [] });
+  if (fallbackUri) {
+    byUri.set(pathKey(fallbackUri.fsPath), { uri: fallbackUri, list: [] });
+  }
 
   for (const d of (report.findings || [])) {
-    const absPath = path.isAbsolute(d.file) ? d.file : (fallbackUri ? fallbackUri.fsPath : d.file);
-    const key = absPath.toLowerCase();
+    const absPath = resolveDiagnosticPath(d.file, cwd, fallbackUri ? fallbackUri.fsPath : '');
+    if (!absPath) continue;
+    const key = pathKey(absPath);
     if (!byUri.has(key)) byUri.set(key, { uri: vscode.Uri.file(absPath), list: [] });
+
     const lineIdx = Math.max(0, (d.line || 1) - 1);
-    const colIdx = Math.max(0, (d.col || 1) - 1);
-    const range = new vscode.Range(lineIdx, colIdx, lineIdx, colIdx + 20);
+    const lineLen = lookupLineLength(absPath, lineIdx);
+    const r = computeDiagnosticRange(d.line, d.col, lineLen, d.endCol);
+    const range = new vscode.Range(r.line, r.startCol, r.line, r.endCol);
     const msg = d.hint ? `${d.msg} (${d.hint})` : d.msg;
     const diag = new vscode.Diagnostic(range, msg, mapSeverity(d.severity));
     diag.source = 'kiranalint';
@@ -57,39 +110,104 @@ function applyFindings(collection, report, fallbackUri) {
   }
 }
 
-function runLinterOnTarget(targetPath, cwd, collection, outputChannel, fallbackUri) {
-  const cfg = vscode.workspace.getConfiguration('kirana');
-  if (!cfg.get('lint.enabled', true)) return;
-
-  const bin = resolveLinterBin();
-  const args = buildArgs(targetPath);
-  execFile(bin, args, { cwd, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
-    if (err && err.code === 'ENOENT') {
-      if (!warnedMissing) {
-        warnedMissing = true;
-        outputChannel.appendLine(`[kiranalint] '${bin}' not found on PATH; configure kirana.lint.executablePath to enable KEP-001/002 diagnostics.`);
-      }
-      return;
-    }
-    const report = parseJsonPayload(stdout || '');
-    if (report) applyFindings(collection, report, fallbackUri);
-  });
-}
-
 function registerLinter(context, outputChannel) {
   const collection = vscode.languages.createDiagnosticCollection('kiranalint');
-  context.subscriptions.push(collection);
+  const activeProcesses = new Map();
+
+  const cancelProcess = (key) => {
+    const prev = activeProcesses.get(key);
+    if (prev) {
+      prev._kiranaCancelled = true;
+      activeProcesses.delete(key);
+      try { prev.kill(); } catch (_) {}
+    }
+  };
+
+  const cancelAllProcesses = () => {
+    for (const key of Array.from(activeProcesses.keys())) {
+      cancelProcess(key);
+    }
+  };
+
+  const runLinterOnTarget = (runKey, targetPath, cwd, fallbackUri) => {
+    const cfg = vscode.workspace.getConfiguration('kirana');
+    if (!cfg.get('lint.enabled', true)) return;
+
+    cancelProcess(runKey);
+
+    const bin = resolveLinterBin();
+    const args = buildArgs(targetPath);
+    const child = execFile(
+      bin,
+      args,
+      { cwd, timeout: LINT_TIMEOUT_MS, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (activeProcesses.get(runKey) === child) {
+          activeProcesses.delete(runKey);
+        }
+        if (child._kiranaCancelled) return;
+
+        if (err && err.code === 'ENOENT') {
+          if (!warnedMissing) {
+            warnedMissing = true;
+            outputChannel?.appendLine(
+              `[kiranalint] '${bin}' not found on PATH; configure kirana.lint.executablePath to enable KEP-001/002 diagnostics.`
+            );
+          }
+          return;
+        }
+
+        const report = parseJsonPayload(String(stdout || ''));
+        if (report) {
+          applyFindings(collection, report, cwd, fallbackUri);
+          return;
+        }
+
+        if (err) {
+          if (err.killed && err.signal) {
+            outputChannel?.appendLine(`[kiranalint] Linter timed out after ${LINT_TIMEOUT_MS / 1000}s for ${targetPath}.`);
+          } else {
+            const detail = String(stderr || err.message || err).trim();
+            outputChannel?.appendLine(`[kiranalint] Failed (${err.code ?? 'error'}): ${detail}`);
+          }
+        }
+      }
+    );
+    activeProcesses.set(runKey, child);
+  };
 
   const lintDoc = (doc) => {
     if (!doc || doc.languageId !== 'kirana' || doc.uri.scheme !== 'file') return;
     const cwd = path.dirname(doc.uri.fsPath);
-    runLinterOnTarget(doc.uri.fsPath, cwd, collection, outputChannel, doc.uri);
+    runLinterOnTarget(`file:${pathKey(doc.uri.fsPath)}`, doc.uri.fsPath, cwd, doc.uri);
   };
 
   context.subscriptions.push(
+    collection,
+    { dispose: cancelAllProcesses },
     vscode.workspace.onDidOpenTextDocument(lintDoc),
     vscode.workspace.onDidSaveTextDocument(lintDoc),
-    vscode.workspace.onDidCloseTextDocument((doc) => collection.delete(doc.uri)),
+    vscode.workspace.onDidCloseTextDocument((doc) => {
+      if (doc.uri.scheme === 'file') {
+        cancelProcess(`file:${pathKey(doc.uri.fsPath)}`);
+      }
+      collection.delete(doc.uri);
+    }),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (!e.affectsConfiguration('kirana.lint')) return;
+      const cfg = vscode.workspace.getConfiguration('kirana');
+      if (!cfg.get('lint.enabled', true)) {
+        cancelAllProcesses();
+        collection.clear();
+        return;
+      }
+      if (e.affectsConfiguration('kirana.lint.executablePath')) {
+        warnedMissing = false;
+      }
+      if (vscode.window.activeTextEditor) {
+        lintDoc(vscode.window.activeTextEditor.document);
+      }
+    }),
     vscode.commands.registerCommand('kirana.lintFile', () => {
       const ed = vscode.window.activeTextEditor;
       if (!ed || ed.document.languageId !== 'kirana') {
@@ -103,7 +221,7 @@ function registerLinter(context, outputChannel) {
       if (!folders || folders.length === 0) return;
       collection.clear();
       for (const f of folders) {
-        runLinterOnTarget(f.uri.fsPath, f.uri.fsPath, collection, outputChannel, null);
+        runLinterOnTarget(`ws:${pathKey(f.uri.fsPath)}`, f.uri.fsPath, f.uri.fsPath, null);
       }
     })
   );
@@ -111,4 +229,10 @@ function registerLinter(context, outputChannel) {
   if (vscode.window.activeTextEditor) lintDoc(vscode.window.activeTextEditor.document);
 }
 
-module.exports = { registerLinter };
+module.exports = {
+  registerLinter,
+  pathKey,
+  resolveDiagnosticPath,
+  computeDiagnosticRange,
+  parseJsonPayload,
+};

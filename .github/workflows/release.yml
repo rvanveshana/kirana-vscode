@@ -20,12 +20,36 @@ jobs:
         with:
           node-version: 20
       - run: npm ci || npm install
-      - run: npx @vscode/vsce package
-      - name: Publish to VS Code Marketplace (if VSCE_PAT set)
-        if: env.VSCE_PAT != ''
+      - name: Syntax check source files
+        run: |
+          for f in src/*.js; do
+            node --check "$f"
+          done
+      - name: Validate JSON manifests and grammar
+        run: |
+          node -e "for (const f of ['package.json','syntaxes/kirana.tmLanguage.json','snippets/kirana.json','language-configuration.json']) { JSON.parse(require('fs').readFileSync(f,'utf8')); }"
+      - name: Run unit tests
+        run: npm test
+      - name: Verify tag matches package.json version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          PKG_VERSION="v$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "${PKG_VERSION}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match package.json version ${PKG_VERSION}"
+            exit 1
+          fi
+      - name: Package VSIX
+        run: npx @vscode/vsce package
+      - name: Publish to VS Code Marketplace (matching release tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: npx @vscode/vsce publish -p "$VSCE_PAT"
+        run: |
+          if [ -n "${VSCE_PAT:-}" ]; then
+            npx @vscode/vsce publish -p "$VSCE_PAT"
+          else
+            echo "VSCE_PAT secret is not configured; skipping Marketplace publish."
+          fi
       - name: Generate Dynamic Release Notes
         if: startsWith(github.ref, 'refs/tags/v')
         env:

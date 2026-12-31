@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Syntax check source files
+        run: |
+          node -e "const fs=require('fs'),cp=require('child_process'); for (const f of fs.readdirSync('src').filter(x=>x.endsWith('.js'))) { cp.execFileSync(process.execPath,['--check','src/'+f],{stdio:'inherit'}); }"
+      - name: Validate JSON manifests and grammar
+        run: |
+          node -e "for (const f of ['package.json','syntaxes/kirana.tmLanguage.json','snippets/kirana.json','language-configuration.json']) { JSON.parse(require('fs').readFileSync(f,'utf8')); }"
+      - name: Run unit tests
+        run: npm test

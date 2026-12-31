@@ -2,11 +2,21 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
-const vscode = require('vscode');
-const { LanguageClient, TransportKind } = require('vscode-languageclient/node');
 const toolchain = require('./toolchain');
 const { registerDebugger } = require('./debugger');
 const { registerLinter } = require('./linter');
+
+let vscode = null;
+let LanguageClient = null;
+let TransportKind = null;
+try {
+  vscode = require('vscode');
+  ({ LanguageClient, TransportKind } = require('vscode-languageclient/node'));
+} catch (_) {
+  vscode = null;
+}
+
+const PROFILE_PRAGMA_RE = /^\s*#\s*kirana\s*:\s*language\s*=\s*(en|kn|knu)\b/i;
 
 let client;
 let outputChannel;
@@ -14,270 +24,46 @@ let profileStatusBar;
 let runStatusBar;
 let versionStatusBar;
 let activeToolchain = null;
+const toolchainCache = new Map();
 
-const STDLIB_MODULES = [
-  { label: 'kirana.time', detail: 'Clocks, sleep_ms/sleep_s, deadlines, UTC calendar, ISO-8601, format_duration' },
-  { label: 'kirana.math', detail: 'Math utilities (abs, minimum, maximum, clamp, gcd, pow_int)' },
-  { label: 'kirana.collections', detail: 'Collection utilities (sum, sum_from, all, any)' },
-  { label: 'kirana.json', detail: 'JSON encode & decode' },
-  { label: 'kirana.files', detail: 'File I/O, binary read/write, paths, stat, and environment variables' },
-  { label: 'kirana.path', detail: 'Cross-platform AOT-safe path, directory, read_text/write_text & env helpers' },
-  { label: 'kirana.regex', detail: 'Linear-time Thompson NFA regular expressions (compile, search, match, find_all, replace, split)' },
-  { label: 'kirana.sys', detail: 'CLI argv, exit, platform, arch, stdin_read_line' },
-  { label: 'kirana.tasks', detail: 'Concurrent tasks, channels, shared_int, shared_dict' },
-  { label: 'kirana.testing', detail: 'TestSuite, assert_eq, assert_true, assert_false, assert_raises' },
-  { label: 'kirana.http', detail: 'HTTP/TLS client, sessions, server, and CGI helpers' },
-  { label: 'kirana.net', detail: 'Native TCP/UDP sockets and listeners' },
-  { label: 'kirana.process', detail: 'Interactive subprocesses (start, write_line, read_line, read_until, kill)' },
-  { label: 'kirana.buffers', detail: 'Contiguous numeric/binary buffers (u8, i32, i64, f32, f64)' },
-  { label: 'kirana.ffi', detail: 'Native shared library FFI loader' },
-  { label: 'kirana.inspect', detail: 'Runtime reflection metadata (fn_meta)' },
-];
-
-const COMPLETIONS_BY_PROFILE = {
-  en: [
-    ['def', 'Keyword', 'Define function'],
-    ['fn', 'Keyword', 'Define function'],
-    ['class', 'Keyword', 'Define class'],
-    ['public', 'Keyword', 'Public visibility'],
-    ['private', 'Keyword', 'Private visibility'],
-    ['protected', 'Keyword', 'Protected visibility'],
-    ['internal', 'Keyword', 'Internal visibility'],
-    ['if', 'Keyword', 'Conditional branch'],
-    ['elif', 'Keyword', 'Else-if branch'],
-    ['else', 'Keyword', 'Else branch'],
-    ['for', 'Keyword', 'For loop'],
-    ['in', 'Keyword', 'Membership / iteration'],
-    ['while', 'Keyword', 'While loop'],
-    ['break', 'Keyword', 'Exit loop'],
-    ['continue', 'Keyword', 'Next iteration'],
-    ['pass', 'Keyword', 'No-op statement'],
-    ['return', 'Keyword', 'Return from function'],
-    ['yield', 'Keyword', 'Yield from generator'],
-    ['try', 'Keyword', 'Try block'],
-    ['except', 'Keyword', 'Catch exception'],
-    ['finally', 'Keyword', 'Finally block'],
-    ['raise', 'Keyword', 'Raise exception'],
-    ['with', 'Keyword', 'Context manager'],
-    ['as', 'Keyword', 'Alias'],
-    ['import', 'Keyword', 'Import module'],
-    ['from', 'Keyword', 'Import names from module'],
-    ['and', 'Keyword', 'Logical AND'],
-    ['or', 'Keyword', 'Logical OR'],
-    ['not', 'Keyword', 'Logical NOT'],
-    ['is', 'Keyword', 'Identity comparison'],
-    ['global', 'Keyword', 'Declare module-level variable'],
-    ['async', 'Keyword', 'Spawn concurrent task'],
-    ['await', 'Keyword', 'Await task result'],
-    ['true', 'Constant', 'Boolean true'],
-    ['false', 'Constant', 'Boolean false'],
-    ['none', 'Constant', 'None singleton'],
-    ['int', 'Function', 'int(x) -> int — convert to integer'],
-    ['float', 'Function', 'float(x) -> float — convert to float'],
-    ['str', 'Function', 'str(x) -> str — convert to string'],
-    ['string', 'TypeParameter', 'UTF-8 string type'],
-    ['bool', 'Function', 'bool(x) -> bool — convert to boolean'],
-    ['list', 'Function', 'list(iterable) -> list — convert to list'],
-    ['tuple', 'Function', 'tuple(iterable) -> tuple — convert to tuple'],
-    ['set', 'Function', 'set(iterable) -> set — convert to set'],
-    ['dict', 'TypeParameter', 'Dictionary type'],
-    ['any', 'TypeParameter', 'Dynamic type'],
-    ['print', 'Function', 'print(value) — write formatted value to stdout'],
-    ['type', 'Function', 'type(value) -> str — runtime type name'],
-    ['sleep', 'Function', 'sleep(ms: int) — pause execution for ms milliseconds'],
-    ['range', 'Function', 'range(stop) / range(start, stop, step) — integer sequence'],
-    ['self', 'Variable', 'Current class instance'],
-    ['super', 'Variable', 'Parent class reference'],
-  ],
-  kn: [
-    ['kriya', 'Keyword', 'Define function (def)'],
-    ['roopa', 'Keyword', 'Define class (class)'],
-    ['saarva', 'Keyword', 'Public visibility'],
-    ['swanta', 'Keyword', 'Private visibility'],
-    ['vansha', 'Keyword', 'Protected visibility'],
-    ['olage', 'Keyword', 'Internal visibility'],
-    ['adre', 'Keyword', 'if'],
-    ['inadre', 'Keyword', 'elif'],
-    ['illa', 'Keyword', 'else'],
-    ['prati', 'Keyword', 'for'],
-    ['alli', 'Keyword', 'in'],
-    ['vargu', 'Keyword', 'while'],
-    ['nillu', 'Keyword', 'break'],
-    ['munde', 'Keyword', 'continue'],
-    ['bidu', 'Keyword', 'pass'],
-    ['kodu', 'Keyword', 'return'],
-    ['taru', 'Keyword', 'yield'],
-    ['nodu', 'Keyword', 'try'],
-    ['tappu', 'Keyword', 'except'],
-    ['kone', 'Keyword', 'finally'],
-    ['yese', 'Keyword', 'raise'],
-    ['jote', 'Keyword', 'with'],
-    ['aagi', 'Keyword', 'as'],
-    ['tago', 'Keyword', 'import'],
-    ['inda', 'Keyword', 'from'],
-    ['mattu', 'Keyword', 'and'],
-    ['athva', 'Keyword', 'or'],
-    ['alla', 'Keyword', 'not'],
-    ['ide', 'Keyword', 'is'],
-    ['ella', 'Keyword', 'global'],
-    ['asama', 'Keyword', 'async'],
-    ['kaayu', 'Keyword', 'await'],
-    ['houdu', 'Constant', 'true'],
-    ['sullu', 'Constant', 'false'],
-    ['shunya', 'Constant', 'none'],
-    ['sankhye', 'Function', 'sankhye(x) -> int'],
-    ['dashamsha', 'Function', 'dashamsha(x) -> float'],
-    ['padya', 'Function', 'padya(x) -> str'],
-    ['tarka', 'Function', 'tarka(x) -> bool'],
-    ['patti', 'Function', 'patti(iterable) -> list'],
-    ['gumpu', 'Function', 'gumpu(iterable) -> set'],
-    ['tuple', 'Function', 'tuple(iterable) -> tuple'],
-    ['mudrisu', 'Function', 'mudrisu(value) — print'],
-    ['vidha', 'Function', 'vidha(value) — type'],
-    ['malagu', 'Function', 'malagu(ms) — sleep'],
-    ['shreni', 'Function', 'shreni(start, stop, step) — range'],
-    ['tanna', 'Variable', 'self'],
-    ['guru', 'Variable', 'super'],
-  ],
-  knu: [
-    ['ಕ್ರಿಯೆ', 'Keyword', 'Define function (def)'],
-    ['ರೂಪ', 'Keyword', 'Define class (class)'],
-    ['ಸಾರ್ವ', 'Keyword', 'Public visibility'],
-    ['ಸ್ವಂತ', 'Keyword', 'Private visibility'],
-    ['ವಂಶ', 'Keyword', 'Protected visibility'],
-    ['ಒಳಗೆ', 'Keyword', 'Internal visibility'],
-    ['ಆದರೆ', 'Keyword', 'if'],
-    ['ಇಲ್ಲದಿದ್ದರೆ', 'Keyword', 'elif'],
-    ['ಇಲ್ಲ', 'Keyword', 'else'],
-    ['ಪ್ರತಿ', 'Keyword', 'for'],
-    ['ಅಲ್ಲಿ', 'Keyword', 'in'],
-    ['ವರೆಗೆ', 'Keyword', 'while'],
-    ['ನಿಲ್ಲು', 'Keyword', 'break'],
-    ['ಮುಂದೆ', 'Keyword', 'continue'],
-    ['ಬಿಡು', 'Keyword', 'pass'],
-    ['ಕೊಡು', 'Keyword', 'return'],
-    ['ತರು', 'Keyword', 'yield'],
-    ['ನೋಡು', 'Keyword', 'try'],
-    ['ತಪ್ಪು', 'Keyword', 'except'],
-    ['ಕೊನೆ', 'Keyword', 'finally'],
-    ['ಎಸೆ', 'Keyword', 'raise'],
-    ['ಜೊತೆ', 'Keyword', 'with'],
-    ['ಆಗಿ', 'Keyword', 'as'],
-    ['ತಗೋ', 'Keyword', 'import'],
-    ['ಇಂದ', 'Keyword', 'from'],
-    ['ಮತ್ತು', 'Keyword', 'and'],
-    ['ಅಥವಾ', 'Keyword', 'or'],
-    ['ಅಲ್ಲ', 'Keyword', 'not'],
-    ['ಇದೆ', 'Keyword', 'is'],
-    ['ಎಲ್ಲ', 'Keyword', 'global'],
-    ['ಅಸಮ', 'Keyword', 'async'],
-    ['ಕಾಯು', 'Keyword', 'await'],
-    ['ಸರಿ', 'Constant', 'true'],
-    ['ಸುಳ್ಳು', 'Constant', 'false'],
-    ['ಶೂನ್ಯ', 'Constant', 'none'],
-    ['ಸಂಖ್ಯೆ', 'Function', 'ಸಂಖ್ಯೆ(x) -> int'],
-    ['ದಶಾಂಶ', 'Function', 'ದಶಾಂಶ(x) -> float'],
-    ['ಪಠ್ಯ', 'Function', 'ಪಠ್ಯ(x) -> str'],
-    ['ತರ್ಕ', 'Function', 'ತರ್ಕ(x) -> bool'],
-    ['ಪಟ್ಟಿ', 'Function', 'ಪಟ್ಟಿ(iterable) -> list'],
-    ['ಗುಂಪು', 'Function', 'ಗುಂಪು(iterable) -> set'],
-    ['ಮುದ್ರಿಸು', 'Function', 'ಮುದ್ರಿಸು(value) — print'],
-    ['ವಿಧ', 'Function', 'ವಿಧ(value) — type'],
-    ['ಮಲಗು', 'Function', 'ಮಲಗು(ms) — sleep'],
-    ['ಶ್ರೇಣಿ', 'Function', 'ಶ್ರೇಣಿ(start, stop, step) — range'],
-    ['ತನ್ನ', 'Variable', 'self'],
-  ],
-};
-
-const MEMBER_COMPLETIONS_BY_PROFILE = {
-  en: [
-    ['length', 'length() -> int'],
-    ['append', 'list.append(item)'],
-    ['insert', 'list.insert(index, item)'],
-    ['remove', 'remove(item)'],
-    ['contains', 'contains(item) -> bool'],
-    ['clear', 'clear()'],
-    ['pop', 'pop() / dict.pop(key)'],
-    ['count', 'list.count() -> int'],
-    ['sort', 'list.sort()'],
-    ['reverse', 'list.reverse()'],
-    ['get', 'dict.get(key)'],
-    ['update', 'dict.update(key, value)'],
-    ['keys', 'dict.keys() -> list'],
-    ['values', 'dict.values() -> list'],
-    ['items', 'dict.items() -> list'],
-    ['union', 'set.union(other) -> set'],
-    ['intersection', 'set.intersection(other) -> set'],
-    ['difference', 'set.difference(other) -> set'],
-    ['upper', 'str.upper() -> str'],
-    ['lower', 'str.lower() -> str'],
-    ['strip', 'str.strip() -> str'],
-    ['find', 'str.find(sub) -> int'],
-    ['replace', 'str.replace(old, new) -> str'],
-    ['split', 'str.split(sep) -> list[str]'],
-    ['join', 'str.join(items) -> str'],
-  ],
-  kn: [
-    ['gatra', 'gatra() -> int (length)'],
-    ['serisu', 'serisu(item) (append)'],
-    ['haku', 'haku(index, item) (insert)'],
-    ['tegi', 'tegi(item) (remove)'],
-    ['olagide', 'olagide(item) -> bool (contains)'],
-    ['khaali', 'khaali() (clear)'],
-    ['kithu', 'kithu() (pop)'],
-    ['enisu', 'enisu() -> int (count)'],
-    ['jodisu', 'jodisu() (sort)'],
-    ['ultha', 'ultha() (reverse)'],
-    ['tago', 'dict.tago(key) (get)'],
-    ['badala', 'dict.badala(key, val) (update)'],
-    ['kili', 'dict.kili() (keys)'],
-    ['bele', 'dict.bele() (values)'],
-    ['jodi', 'dict.jodi() (items)'],
-    ['koodu', 'set.koodu(other) (union)'],
-    ['ondu', 'set.ondu(other) (intersection)'],
-    ['bere', 'set.bere(other) (difference)'],
-    ['doddu', 'str.doddu() (upper)'],
-    ['chikku', 'str.chikku() (lower)'],
-    ['kadi', 'str.kadi() (strip)'],
-    ['huduk', 'str.huduk(sub) (find)'],
-    ['badla', 'str.badla(old, new) (replace)'],
-    ['ode', 'str.ode(sep) (split)'],
-    ['jote', 'str.jote(items) (join)'],
-  ],
-  knu: [
-    ['ಗಾತ್ರ', 'ಗಾತ್ರ() -> int (length)'],
-    ['ಸೇರಿಸು', 'ಸೇರಿಸು(item) (append)'],
-    ['ಹಾಕು', 'ಹಾಕು(index, item) (insert)'],
-    ['ತೆಗೆ', 'ತೆಗೆ(item) (remove)'],
-    ['ಒಳಗಿದೆ', 'ಒಳಗಿದೆ(item) -> bool (contains)'],
-    ['ಖಾಲಿ', 'ಖಾಲಿ() (clear)'],
-    ['ಕಿತ್ತು', 'ಕಿತ್ತು() (pop)'],
-    ['ಎಣಿಸು', 'ಎಣಿಸು() -> int (count)'],
-    ['ಜೋಡಿಸು', 'ಜೋಡಿಸು() (sort)'],
-    ['ಉಲ್ಟಾ', 'ಉಲ್ಟಾ() (reverse)'],
-    ['ತಗೋ', 'dict.ತಗೋ(key) (get)'],
-    ['ನವೀಕರಿಸು', 'dict.ನವೀಕರಿಸು(key, val) (update)'],
-    ['ಕೀಲಿ', 'dict.ಕೀಲಿ() (keys)'],
-    ['ಬೆಲೆ', 'dict.ಬೆಲೆ() (values)'],
-    ['ಜೋಡಿ', 'dict.ಜೋಡಿ() (items)'],
-    ['ಕೂಡು', 'set.ಕೂಡು(other) (union)'],
-    ['ಒಂದು', 'set.ಒಂದು(other) (intersection)'],
-    ['ಬೇರೆ', 'set.ಬೇರೆ(other) (difference)'],
-    ['ದೊಡ್ಡದು', 'str.ದೊಡ್ಡದು() (upper)'],
-    ['ಚಿಕ್ಕದು', 'str.ಚಿಕ್ಕದು() (lower)'],
-    ['ಕಡಿ', 'str.ಕಡಿ() (strip)'],
-    ['ಹುಡುಕು', 'str.ಹುಡುಕು(sub) (find)'],
-    ['ಬದಲಿಸು', 'str.ಬದಲಿಸು(old, new) (replace)'],
-    ['ಒಡೆ', 'str.ಒಡೆ(sep) (split)'],
-    ['ಜೊತೆ', 'str.ಜೊತೆ(items) (join)'],
-  ],
-};
+function detectProfileFromLines(lines) {
+  if (!Array.isArray(lines) || lines.length === 0) return 'en';
+  const rawFirst = String(lines[0] || '');
+  const firstClean = rawFirst.startsWith('\uFEFF') ? rawFirst.slice(1) : rawFirst;
+  const candidate = firstClean.startsWith('#!') ? String(lines[1] || '') : firstClean;
+  const m = candidate.match(PROFILE_PRAGMA_RE);
+  return m ? m[1].toLowerCase() : 'en';
+}
 
 function detectProfile(document) {
   if (!document || document.lineCount === 0) return 'en';
-  const first = document.lineAt(0).text;
-  const m = first.match(/^\s*#\s*kirana\s*:\s*language\s*=\s*(en|kn|knu)\b/i);
-  return m ? m[1].toLowerCase() : 'en';
+  const lines = [document.lineAt(0).text];
+  if (document.lineCount > 1) lines.push(document.lineAt(1).text);
+  return detectProfileFromLines(lines);
+}
+
+function planProfileSwitch(lines, profile) {
+  const header = `# kirana: language=${profile}`;
+  const rawFirst = lines.length > 0 ? String(lines[0] || '') : '';
+  const hasBom = rawFirst.startsWith('\uFEFF');
+  const firstClean = hasBom ? rawFirst.slice(1) : rawFirst;
+  const hasShebang = firstClean.startsWith('#!');
+
+  if (hasShebang) {
+    if (lines.length > 1 && PROFILE_PRAGMA_RE.test(String(lines[1] || ''))) {
+      return { action: 'replaceLine', line: 1, text: header };
+    }
+    if (lines.length > 1) {
+      return { action: 'insertAt', line: 1, col: 0, text: `${header}\n` };
+    }
+    return { action: 'insertAt', line: 0, col: rawFirst.length, text: `\n${header}` };
+  }
+
+  if (PROFILE_PRAGMA_RE.test(firstClean)) {
+    return { action: 'replaceLine', line: 0, text: (hasBom ? '\uFEFF' : '') + header };
+  }
+
+  return { action: 'insertAt', line: 0, col: hasBom ? 1 : 0, text: `${header}\n` };
 }
 
 function findProjectRoot(filePath) {
@@ -294,17 +80,40 @@ function findProjectRoot(filePath) {
   return folder ? folder.uri.fsPath : path.dirname(filePath);
 }
 
-function getActiveProjectRoot() {
+function getActiveProjectContext() {
   const editor = vscode.window.activeTextEditor;
   if (editor && editor.document.uri.scheme === 'file') {
-    return findProjectRoot(editor.document.fileName);
+    const filePath = editor.document.fileName;
+    const folder = vscode.workspace.getWorkspaceFolder(editor.document.uri) || null;
+    return { root: findProjectRoot(filePath), folder };
   }
-  return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || null;
+  const firstFolder = vscode.workspace.workspaceFolders?.[0] || null;
+  return { root: firstFolder ? firstFolder.uri.fsPath : null, folder: firstFolder };
 }
 
-async function refreshToolchain(promptIfMissing = false) {
-  const root = getActiveProjectRoot();
-  activeToolchain = await toolchain.resolveToolchain(root);
+function getActiveProjectRoot() {
+  return getActiveProjectContext().root;
+}
+
+function invalidateToolchainCache(root = null) {
+  if (root) {
+    toolchainCache.delete(root);
+  } else {
+    toolchainCache.clear();
+  }
+}
+
+async function refreshToolchain(promptIfMissing = false, force = false) {
+  const { root, folder } = getActiveProjectContext();
+  const cacheKey = root || '__global__';
+
+  if (!force && toolchainCache.has(cacheKey)) {
+    activeToolchain = toolchainCache.get(cacheKey);
+  } else {
+    activeToolchain = await toolchain.resolveToolchain(root, { folderUri: folder?.uri });
+    toolchainCache.set(cacheKey, activeToolchain);
+  }
+
   updateStatusBar(vscode.window.activeTextEditor);
 
   if (promptIfMissing && !activeToolchain.installed) {
@@ -337,42 +146,58 @@ async function refreshToolchain(promptIfMissing = false) {
 
 async function getCliPath() {
   if (!activeToolchain || !activeToolchain.installed) {
-    await refreshToolchain(false);
+    await refreshToolchain(false, false);
   }
-  return activeToolchain?.cliPath || vscode.workspace.getConfiguration('kirana').get('cliPath', 'kirana');
+  const fallback = process.platform === 'win32' ? 'kirana.exe' : 'kirana';
+  if (activeToolchain?.cliPath) return activeToolchain.cliPath;
+  if (vscode.workspace.isTrusted) {
+    return vscode.workspace.getConfiguration('kirana').get('cliPath', fallback) || fallback;
+  }
+  const globalCli = vscode.workspace.getConfiguration('kirana').inspect('cliPath')?.globalValue;
+  return (globalCli && String(globalCli).trim()) || fallback;
 }
 
 // Run kirana directly via ProcessExecution (never hijacked by Python .venv shell activation!)
 async function executeKiranaTask(subcommand, useProjectEntry = false) {
   const editor = vscode.window.activeTextEditor;
-  if (!editor && !useProjectEntry) {
-    vscode.window.showWarningMessage('KiranaLang: Open a .krn file first.');
-    return;
-  }
-  if (editor && editor.document.isUntitled && !useProjectEntry) {
-    vscode.window.showWarningMessage('KiranaLang: Save the .krn file before running.');
-    return;
-  }
-  if (editor && editor.document.isDirty) {
-    await editor.document.save();
+  if (!useProjectEntry) {
+    if (!editor || editor.document.languageId !== 'kirana') {
+      vscode.window.showWarningMessage('KiranaLang: Open a .krn file first.');
+      return;
+    }
+    if (editor.document.isUntitled) {
+      vscode.window.showWarningMessage('KiranaLang: Save the .krn file before running.');
+      return;
+    }
+    if (editor.document.isDirty) {
+      const saved = await editor.document.save();
+      if (!saved) return;
+    }
+  } else if (editor && editor.document.languageId === 'kirana' && editor.document.isDirty) {
+    const saved = await editor.document.save();
+    if (!saved) return;
   }
 
-  const filePath = editor ? editor.document.fileName : null;
+  const filePath = !useProjectEntry && editor ? editor.document.fileName : null;
+  const { root, folder } = getActiveProjectContext();
   const cwd = filePath
     ? findProjectRoot(filePath)
-    : (vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.cwd());
+    : (root || process.cwd());
   const cli = await getCliPath();
   if (!activeToolchain || !activeToolchain.installed) {
-    await refreshToolchain(true);
+    await refreshToolchain(true, true);
     if (!activeToolchain || !activeToolchain.installed) return;
   }
+  const resolvedCli = activeToolchain.cliPath || cli;
   const args = useProjectEntry ? [subcommand] : [subcommand, filePath];
   const label = useProjectEntry
     ? `kirana ${subcommand} (project)`
     : `kirana ${subcommand} ${path.basename(filePath)}`;
 
-  const execution = new vscode.ProcessExecution(cli, args, { cwd });
-  const scope = (filePath && vscode.workspace.getWorkspaceFolder(vscode.Uri.file(filePath))) || vscode.TaskScope.Workspace;
+  const execution = new vscode.ProcessExecution(resolvedCli, args, { cwd });
+  const scope = (filePath && vscode.workspace.getWorkspaceFolder(vscode.Uri.file(filePath)))
+    || folder
+    || vscode.TaskScope.Workspace;
   const task = new vscode.Task(
     { type: 'kirana', command: subcommand },
     scope,
@@ -393,27 +218,33 @@ async function executeKiranaTask(subcommand, useProjectEntry = false) {
 // Native DocumentFormattingEditProvider powered by `kirana fmt` (supports Shift+Alt+F & Format on Save)
 async function formatDocumentWithCli(document) {
   const cli = await getCliPath();
+  const startVersion = document.version;
+  const originalText = document.getText();
   return new Promise((resolve) => {
     const tmpFile = path.join(os.tmpdir(), `kirana-fmt-${Date.now()}-${Math.random().toString(36).slice(2)}.krn`);
     try {
-      fs.writeFileSync(tmpFile, document.getText(), 'utf8');
+      fs.writeFileSync(tmpFile, originalText, 'utf8');
     } catch (_) {
       return resolve([]);
     }
-    execFile(cli, ['fmt', tmpFile], { timeout: 8000 }, (err) => {
+    execFile(cli, ['fmt', tmpFile], { timeout: 8000, windowsHide: true }, (err) => {
       try {
         if (err) {
           outputChannel?.appendLine(`[fmt] ${err.message}`);
           return resolve([]);
         }
+        if (document.version !== startVersion) {
+          return resolve([]);
+        }
         const formatted = fs.readFileSync(tmpFile, 'utf8');
-        if (formatted === document.getText()) return resolve([]);
+        if (formatted === originalText) return resolve([]);
         const fullRange = new vscode.Range(
           document.positionAt(0),
-          document.positionAt(document.getText().length)
+          document.positionAt(originalText.length)
         );
         resolve([vscode.TextEdit.replace(fullRange, formatted)]);
-      } catch (_) {
+      } catch (readErr) {
+        outputChannel?.appendLine(`[fmt] ${readErr?.message || readErr}`);
         resolve([]);
       } finally {
         try { fs.unlinkSync(tmpFile); } catch (_) {}
@@ -422,93 +253,20 @@ async function formatDocumentWithCli(document) {
   });
 }
 
-function extractDocumentSymbols(text) {
-  const seen = new Set();
-  const items = [];
-  const methods = [];
-  for (const m of text.matchAll(/(?:public|private|protected|internal|saarva|swanta|vansha|olage|ಸಾರ್ವ|ಸ್ವಂತ|ವಂಶ|ಒಳಗೆ)?\s*(?:def|fn|function|kriya|ಕ್ರಿಯೆ)\s+([\w\u0C80-\u0CFF]+)\s*\(([^)]*)\)/g)) {
-    const name = m[1], params = m[2].trim();
-    if (!seen.has('fn:' + name)) {
-      seen.add('fn:' + name);
-      const ci = new vscode.CompletionItem(name, vscode.CompletionItemKind.Function);
-      ci.detail = `${name}(${params})`;
-      items.push(ci);
-      methods.push(ci);
-    }
-  }
-  for (const m of text.matchAll(/(?:class|roopa|ರೂಪ)\s+([\w\u0C80-\u0CFF]+)/g)) {
-    if (!seen.has('cls:' + m[1])) {
-      seen.add('cls:' + m[1]);
-      const ci = new vscode.CompletionItem(m[1], vscode.CompletionItemKind.Class);
-      ci.detail = 'class';
-      items.push(ci);
-    }
-  }
-  for (const m of text.matchAll(/^\s*([\w\u0C80-\u0CFF]+)\s*(?::[^=]+)?=/gm)) {
-    if (!seen.has('var:' + m[1])) {
-      seen.add('var:' + m[1]);
-      const ci = new vscode.CompletionItem(m[1], vscode.CompletionItemKind.Variable);
-      ci.detail = 'local';
-      items.push(ci);
-    }
-  }
-  return { items, methods };
-}
-
-class KiranaCompletionProvider {
-  provideCompletionItems(document, position) {
-    const profile = detectProfile(document);
-    const linePrefix = document.lineAt(position).text.slice(0, position.character);
-    const { items: docItems, methods: docMethods } = extractDocumentSymbols(document.getText());
-
-    // Member completions after `.`
-    if (/\.[\w\u0C80-\u0CFF]*$/.test(linePrefix)) {
-      const members = (MEMBER_COMPLETIONS_BY_PROFILE[profile] || MEMBER_COMPLETIONS_BY_PROFILE.en).map(([label, detail]) => {
-        const ci = new vscode.CompletionItem(label, vscode.CompletionItemKind.Method);
-        ci.detail = detail;
-        return ci;
-      });
-      return [...docMethods, ...members];
-    }
-
-    // Strict profile-isolated keywords, types, builtins, conversions, and stdlib modules
-    const base = (COMPLETIONS_BY_PROFILE[profile] || COMPLETIONS_BY_PROFILE.en).map(([label, kindName, detail]) => {
-      const ci = new vscode.CompletionItem(label, vscode.CompletionItemKind[kindName] ?? vscode.CompletionItemKind.Text);
-      ci.detail = detail;
-      return ci;
-    });
-    const modules = STDLIB_MODULES.map((m) => {
-      const ci = new vscode.CompletionItem(m.label, vscode.CompletionItemKind.Module);
-      ci.detail = m.detail;
-      return ci;
-    });
-    return [...docItems, ...base, ...modules];
-  }
-}
-
-class KiranaHoverProvider {
-  provideHover(document, position) {
-    const range = document.getWordRangeAtPosition(position, /[\w\u0C80-\u0CFF.]+/);
-    if (!range) return null;
-    const word = document.getText(range);
-    const mod = STDLIB_MODULES.find((m) => m.label === word);
-    if (mod) {
-      return new vscode.Hover(new vscode.MarkdownString(`**\`${mod.label}\`** — ${mod.detail}`));
-    }
-    const profile = detectProfile(document);
-    const entry = (COMPLETIONS_BY_PROFILE[profile] || COMPLETIONS_BY_PROFILE.en).find(([label]) => label === word);
-    if (entry) {
-      return new vscode.Hover(new vscode.MarkdownString(`**\`${entry[0]}\`** *(${entry[1]})*\n\n${entry[2]}`));
-    }
-    const member = (MEMBER_COMPLETIONS_BY_PROFILE[profile] || MEMBER_COMPLETIONS_BY_PROFILE.en).find(([label]) => label === word);
-    if (member) {
-      return new vscode.Hover(new vscode.MarkdownString(`**\`${member[0]}\`** *(Method)*\n\n\`${member[1]}\``));
-    }
-    return null;
-  }
-}
-
 class KiranaCodeLensProvider {
+  constructor() {
+    this._onDidChangeCodeLenses = new vscode.EventEmitter();
+    this.onDidChangeCodeLenses = this._onDidChangeCodeLenses.event;
+  }
+
+  refresh() {
+    this._onDidChangeCodeLenses.fire();
+  }
+
+  dispose() {
+    this._onDidChangeCodeLenses.dispose();
+  }
+
   provideCodeLenses(document) {
     if (!vscode.workspace.getConfiguration('kirana').get('enableCodeLens', true)) {
       return [];
@@ -567,13 +325,17 @@ async function switchLanguageProfile() {
     { placeHolder: 'Select KiranaLang language profile for this file' }
   );
   if (!picked) return;
-  const header = `# kirana: language=${picked.label}`;
-  const firstLine = editor.document.lineAt(0);
+
+  const doc = editor.document;
+  const lines = [doc.lineAt(0).text];
+  if (doc.lineCount > 1) lines.push(doc.lineAt(1).text);
+  const plan = planProfileSwitch(lines, picked.label);
+
   await editor.edit((eb) => {
-    if (/^\s*#\s*kirana\s*:\s*language\s*=/i.test(firstLine.text)) {
-      eb.replace(firstLine.range, header);
+    if (plan.action === 'replaceLine') {
+      eb.replace(doc.lineAt(plan.line).range, plan.text);
     } else {
-      eb.insert(new vscode.Position(0, 0), header + '\n');
+      eb.insert(new vscode.Position(plan.line, plan.col), plan.text);
     }
   });
   updateStatusBar(editor);
@@ -581,10 +343,13 @@ async function switchLanguageProfile() {
 
 async function installAndActivateVersion(tag, alsoSetGlobal) {
   try {
-    const installed = await toolchain.installReleaseVersion(tag, alsoSetGlobal);
-    const root = getActiveProjectRoot();
-    await toolchain.pinProjectVersion(root, installed.tag, installed.cliPath, installed.lspPath);
-    await refreshToolchain(false);
+    const installed = await toolchain.installReleaseVersion(tag, alsoSetGlobal, outputChannel);
+    const { root, folder } = getActiveProjectContext();
+    await toolchain.pinProjectVersion(root, installed.tag, installed.cliPath, installed.lspPath, {
+      folderUri: folder?.uri,
+    });
+    invalidateToolchainCache();
+    await refreshToolchain(false, true);
     await restartLspClient();
     vscode.window.showInformationMessage(`KiranaLang ${installed.tag} installed and activated for this workspace.`);
   } catch (err) {
@@ -608,7 +373,7 @@ async function installVersionCommand() {
         description: i === 0 ? 'Latest release' : (r.prerelease ? 'Pre-release' : 'Release'),
         detail: r.name,
       })),
-      { placeHolder: 'Select a KiranaLang version to install into ~/.kirana/versions/' }
+      { placeHolder: 'Select a KiranaLang version to install' }
     );
     if (!picked) return;
     await installAndActivateVersion(picked.label, false);
@@ -642,10 +407,14 @@ async function selectCustomBinaryCommand() {
   });
   if (!picked || !picked[0]) return;
   const cliPath = picked[0].fsPath;
-  const root = getActiveProjectRoot();
-  const lspSibling = path.join(path.dirname(cliPath), process.platform === 'win32' ? 'kirana-lsp.exe' : 'kirana-lsp');
-  await toolchain.pinProjectVersion(root, null, cliPath, fs.existsSync(lspSibling) ? lspSibling : 'kirana-lsp');
-  await refreshToolchain(false);
+  const { root, folder } = getActiveProjectContext();
+  const lspPath = toolchain.candidateLspForCli(cliPath);
+  await toolchain.pinProjectVersion(root, null, cliPath, lspPath, {
+    folderUri: folder?.uri,
+    clearPinnedVersion: true,
+  });
+  invalidateToolchainCache();
+  await refreshToolchain(false, true);
   await restartLspClient();
   vscode.window.showInformationMessage(`KiranaLang binary set to ${cliPath}`);
 }
@@ -676,32 +445,40 @@ async function manageToolchainCommand() {
   if (picked.action === 'install') return installVersionCommand();
   if (picked.action === 'browse') return selectCustomBinaryCommand();
   if (picked.action === 'use' && picked.installed) {
-    const root = getActiveProjectRoot();
+    const { root, folder } = getActiveProjectContext();
     const tag = picked.installed.source === 'managed' ? picked.installed.label : null;
-    await toolchain.pinProjectVersion(root, tag, picked.installed.cliPath, picked.installed.lspPath);
-    await refreshToolchain(false);
+    await toolchain.pinProjectVersion(root, tag, picked.installed.cliPath, picked.installed.lspPath, {
+      folderUri: folder?.uri,
+      clearPinnedVersion: !tag,
+    });
+    invalidateToolchainCache();
+    await refreshToolchain(false, true);
     await restartLspClient();
     vscode.window.showInformationMessage(`Switched project to KiranaLang ${picked.installed.label}.`);
   }
 }
 
-let savedContext;
-
 async function restartLspClient() {
   if (client) {
-    await client.stop().catch(() => {});
+    const previous = client;
     client = undefined;
+    await previous.stop().catch(() => {});
   }
-  if (savedContext) {
-    await startClient(savedContext);
-  }
+  await startClient();
 }
 
-async function startClient(context) {
+async function startClient() {
   if (!activeToolchain) {
-    await refreshToolchain(false);
+    await refreshToolchain(false, false);
   }
-  const lspPath = activeToolchain?.lspPath || vscode.workspace.getConfiguration('kirana').get('lspPath', 'kirana-lsp');
+  const fallbackLsp = process.platform === 'win32' ? 'kirana-lsp.exe' : 'kirana-lsp';
+  let lspPath = activeToolchain?.lspPath;
+  if (!lspPath) {
+    const cfg = vscode.workspace.getConfiguration('kirana');
+    lspPath = vscode.workspace.isTrusted
+      ? (cfg.get('lspPath', fallbackLsp) || fallbackLsp)
+      : (String(cfg.inspect('lspPath')?.globalValue || '').trim() || fallbackLsp);
+  }
 
   const serverOptions = {
     run: { command: lspPath, transport: TransportKind.stdio },
@@ -713,19 +490,32 @@ async function startClient(context) {
     outputChannel,
   };
 
-  client = new LanguageClient('kiranaLsp', 'KiranaLang Language Server', serverOptions, clientOptions);
-  context.subscriptions.push({ dispose: () => { if (client) client.stop().catch(() => {}); } });
+  const nextClient = new LanguageClient('kiranaLsp', 'KiranaLang Language Server', serverOptions, clientOptions);
+  client = nextClient;
   try {
-    await client.start();
+    await nextClient.start();
   } catch (err) {
-    outputChannel.appendLine(`[lsp] '${lspPath}' not started (${err?.message || err}); using built-in completion, hover, and formatting providers.`);
+    if (client === nextClient) client = undefined;
+    outputChannel?.appendLine(
+      `[lsp] Failed to start '${lspPath}' (${err?.message || err}). Language server features (diagnostics, completion, hover, go-to-definition) are unavailable until kirana-lsp is installed or configured.`
+    );
   }
 }
 
 function activate(context) {
-  savedContext = context;
   outputChannel = vscode.window.createOutputChannel('KiranaLang');
   context.subscriptions.push(outputChannel);
+
+  // Single lifecycle disposable for the active LanguageClient (avoids per-restart subscription leaks)
+  context.subscriptions.push({
+    dispose: () => {
+      if (client) {
+        const c = client;
+        client = undefined;
+        c.stop().catch(() => {});
+      }
+    },
+  });
 
   profileStatusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
   profileStatusBar.command = 'kirana.switchProfile';
@@ -739,22 +529,67 @@ function activate(context) {
   runStatusBar.command = 'kirana.runFile';
   runStatusBar.tooltip = 'Run active KiranaLang file (Ctrl+Alt+R)';
 
-  context.subscriptions.push(profileStatusBar, versionStatusBar, runStatusBar);
+  const codeLensProvider = new KiranaCodeLensProvider();
+  const manifestWatcher = vscode.workspace.createFileSystemWatcher('**/kirana.json');
+  const onManifestChanged = () => {
+    invalidateToolchainCache();
+    refreshToolchain(false, true).catch((err) => {
+      outputChannel?.appendLine(`[toolchain] Manifest refresh failed: ${err?.message || err}`);
+    });
+  };
+
+  context.subscriptions.push(
+    profileStatusBar,
+    versionStatusBar,
+    runStatusBar,
+    codeLensProvider,
+    manifestWatcher,
+    manifestWatcher.onDidCreate(onManifestChanged),
+    manifestWatcher.onDidChange(onManifestChanged),
+    manifestWatcher.onDidDelete(onManifestChanged)
+  );
   updateStatusBar(vscode.window.activeTextEditor);
 
-  refreshToolchain(true).then(() => startClient(context));
+  refreshToolchain(true, true)
+    .then(() => startClient())
+    .catch((err) => {
+      outputChannel?.appendLine(`[init] Activation error: ${err?.message || err}`);
+    });
 
   context.subscriptions.push(
     vscode.window.onDidChangeActiveTextEditor((ed) => {
       updateStatusBar(ed);
-      if (ed && ed.document.languageId === 'kirana') refreshToolchain(false);
+      if (ed && ed.document.languageId === 'kirana') {
+        refreshToolchain(false, false).catch((err) => {
+          outputChannel?.appendLine(`[toolchain] Refresh failed: ${err?.message || err}`);
+        });
+      }
     }),
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (vscode.window.activeTextEditor && e.document === vscode.window.activeTextEditor.document) {
         updateStatusBar(vscode.window.activeTextEditor);
       }
     }),
-    vscode.languages.registerCodeLensProvider({ language: 'kirana' }, new KiranaCodeLensProvider()),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('kirana.enableCodeLens')) {
+        codeLensProvider.refresh();
+      }
+      if (e.affectsConfiguration('kirana.cliPath') || e.affectsConfiguration('kirana.lspPath')) {
+        invalidateToolchainCache();
+        refreshToolchain(false, true).catch((err) => {
+          outputChannel?.appendLine(`[toolchain] Config refresh failed: ${err?.message || err}`);
+        });
+      }
+    }),
+    vscode.workspace.onDidGrantWorkspaceTrust(() => {
+      invalidateToolchainCache();
+      refreshToolchain(false, true)
+        .then(() => restartLspClient())
+        .catch((err) => {
+          outputChannel?.appendLine(`[trust] Workspace trust reload failed: ${err?.message || err}`);
+        });
+    }),
+    vscode.languages.registerCodeLensProvider({ language: 'kirana' }, codeLensProvider),
     vscode.languages.registerDocumentFormattingEditProvider({ language: 'kirana' }, {
       provideDocumentFormattingEdits: (document) => formatDocumentWithCli(document),
     }),
@@ -780,7 +615,8 @@ function activate(context) {
     vscode.commands.registerCommand('kirana.installVersion', installVersionCommand),
     vscode.commands.registerCommand('kirana.updateToolchain', updateToLatestCommand),
     vscode.commands.registerCommand('kirana.restartLsp', async () => {
-      await refreshToolchain(false);
+      invalidateToolchainCache();
+      await refreshToolchain(false, true);
       await restartLspClient();
       vscode.window.showInformationMessage('KiranaLang Language Server restarted.');
     })
@@ -790,7 +626,17 @@ function activate(context) {
 }
 
 function deactivate() {
-  return client ? client.stop() : undefined;
+  toolchainCache.clear();
+  if (!client) return undefined;
+  const c = client;
+  client = undefined;
+  return c.stop().catch(() => {});
 }
 
-module.exports = { activate, deactivate };
+module.exports = {
+  activate,
+  deactivate,
+  detectProfile,
+  detectProfileFromLines,
+  planProfileSwitch,
+};

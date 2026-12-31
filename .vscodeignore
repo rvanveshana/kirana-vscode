@@ -1,0 +1,11 @@
+.vscode/**
+.vscode-test/**
+.github/**
+test/**
+*.vsix
+.gitignore
+CONTRIBUTING.md
+.DS_Store
+**/*.map
+node_modules/**/test/**
+node_modules/**/tests/**
