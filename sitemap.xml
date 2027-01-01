@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 <url><loc>https://rvanveshana.github.io/kirana-vscode/latest/</loc><priority>1.0</priority></url>
-<url><loc>https://rvanveshana.github.io/kirana-vscode/latest/guides/commands-and-settings/</loc><priority>0.8</priority></url>
-<url><loc>https://rvanveshana.github.io/kirana-vscode/latest/guides/debugging-and-testing/</loc><priority>0.8</priority></url>
-<url><loc>https://rvanveshana.github.io/kirana-vscode/latest/guides/ecosystem-manager/</loc><priority>0.8</priority></url>
-<url><loc>https://rvanveshana.github.io/kirana-vscode/latest/guides/getting-started/</loc><priority>0.8</priority></url>
-<url><loc>https://rvanveshana.github.io/kirana-vscode/latest/guides/toolchain-and-security/</loc><priority>0.8</priority></url>
-<url><loc>https://rvanveshana.github.io/kirana-vscode/latest/guides/trilingual-and-lsp/</loc><priority>0.8</priority></url>
-<url><loc>https://rvanveshana.github.io/kirana-vscode/latest/guides/visual-pinmux-editor/</loc><priority>0.8</priority></url>
+<url><loc>https://rvanveshana.github.io/kirana-vscode/latest/guides/tutorials-01-setup-and-first-run/</loc><priority>0.8</priority></url>
+<url><loc>https://rvanveshana.github.io/kirana-vscode/latest/guides/tutorials-02-visual-pinmux-walkthrough/</loc><priority>0.8</priority></url>
+<url><loc>https://rvanveshana.github.io/kirana-vscode/latest/guides/tutorials-03-debugging-and-testing/</loc><priority>0.8</priority></url>
+<url><loc>https://rvanveshana.github.io/kirana-vscode/latest/guides/how-to-configure-toolchain-and-security/</loc><priority>0.8</priority></url>
+<url><loc>https://rvanveshana.github.io/kirana-vscode/latest/guides/how-to-configure-trilingual-editing/</loc><priority>0.8</priority></url>
+<url><loc>https://rvanveshana.github.io/kirana-vscode/latest/guides/how-to-manage-packages-with-sidebar/</loc><priority>0.8</priority></url>
+<url><loc>https://rvanveshana.github.io/kirana-vscode/latest/guides/how-to-run-in-vscode-web-and-wasm/</loc><priority>0.8</priority></url>
+<url><loc>https://rvanveshana.github.io/kirana-vscode/latest/guides/how-to-use-live-kiranalint/</loc><priority>0.8</priority></url>
+<url><loc>https://rvanveshana.github.io/kirana-vscode/latest/guides/topics-extension-architecture/</loc><priority>0.8</priority></url>
+<url><loc>https://rvanveshana.github.io/kirana-vscode/latest/guides/topics-pinmux-validation-engine/</loc><priority>0.8</priority></url>
+<url><loc>https://rvanveshana.github.io/kirana-vscode/latest/guides/reference-commands/</loc><priority>0.8</priority></url>
+<url><loc>https://rvanveshana.github.io/kirana-vscode/latest/guides/reference-launch-and-snippets/</loc><priority>0.8</priority></url>
+<url><loc>https://rvanveshana.github.io/kirana-vscode/latest/guides/reference-settings/</loc><priority>0.8</priority></url>
 </urlset>
