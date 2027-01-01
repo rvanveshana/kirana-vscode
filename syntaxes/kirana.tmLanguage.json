@@ -7,6 +7,7 @@
     { "include": "#strings" },
     { "include": "#numbers" },
     { "include": "#declarations" },
+    { "include": "#modifiers" },
     { "include": "#keywords" },
     { "include": "#types" },
     { "include": "#builtins" },
@@ -15,14 +16,57 @@
   ],
   "repository": {
     "comments": {
-      "name": "comment.line.number-sign.kirana",
-      "match": "#.*$"
+      "patterns": [
+        {
+          "name": "comment.line.documentation.kirana",
+          "match": "##.*$"
+        },
+        {
+          "name": "comment.line.number-sign.kirana",
+          "match": "#.*$"
+        }
+      ]
+    },
+    "interpolation": {
+      "name": "meta.interpolation.kirana",
+      "begin": "\\{",
+      "end": "\\}",
+      "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.kirana" } },
+      "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.kirana" } },
+      "patterns": [
+        { "include": "#strings" },
+        { "include": "#numbers" },
+        { "include": "#modifiers" },
+        { "include": "#keywords" },
+        { "include": "#types" },
+        { "include": "#builtins" },
+        { "include": "#booleans" },
+        { "include": "#operators" }
+      ]
     },
     "strings": {
       "patterns": [
         {
+          "name": "string.quoted.triple.double.interpolated.kirana",
+          "begin": "[fF]\"\"\"",
+          "end": "\"\"\"",
+          "patterns": [
+            { "name": "constant.character.escape.kirana", "match": "\\\\." },
+            { "include": "#interpolation" }
+          ]
+        },
+        {
+          "name": "string.quoted.triple.single.interpolated.kirana",
+          "begin": "[fF]'''",
+          "end": "'''",
+          "patterns": [
+            { "name": "constant.character.escape.kirana", "match": "\\\\." },
+            { "include": "#interpolation" }
+          ]
+        },
+        {
           "name": "string.quoted.triple.double.kirana",
-          "begin": "[rRfF]?\"\"\"",
+          "begin": "[rR]?\"\"\"",
           "end": "\"\"\"",
           "patterns": [
             { "name": "constant.character.escape.kirana", "match": "\\\\." }
@@ -30,7 +74,7 @@
         },
         {
           "name": "string.quoted.triple.single.kirana",
-          "begin": "[rRfF]?'''",
+          "begin": "[rR]?'''",
           "end": "'''",
           "patterns": [
             { "name": "constant.character.escape.kirana", "match": "\\\\." }
@@ -42,20 +86,7 @@
           "end": "\"",
           "patterns": [
             { "name": "constant.character.escape.kirana", "match": "\\\\." },
-            {
-              "name": "meta.interpolation.kirana",
-              "begin": "\\{",
-              "end": "\\}",
-              "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.kirana" } },
-              "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.kirana" } },
-              "patterns": [
-                { "include": "#numbers" },
-                { "include": "#keywords" },
-                { "include": "#builtins" },
-                { "include": "#booleans" },
-                { "include": "#operators" }
-              ]
-            }
+            { "include": "#interpolation" }
           ]
         },
         {
@@ -64,20 +95,7 @@
           "end": "'",
           "patterns": [
             { "name": "constant.character.escape.kirana", "match": "\\\\." },
-            {
-              "name": "meta.interpolation.kirana",
-              "begin": "\\{",
-              "end": "\\}",
-              "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.kirana" } },
-              "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.kirana" } },
-              "patterns": [
-                { "include": "#numbers" },
-                { "include": "#keywords" },
-                { "include": "#builtins" },
-                { "include": "#booleans" },
-                { "include": "#operators" }
-              ]
-            }
+            { "include": "#interpolation" }
           ]
         },
         {
@@ -99,20 +117,40 @@
       ]
     },
     "numbers": {
-      "name": "constant.numeric.kirana",
-      "match": "\\b[0-9][0-9_]*(\\.[0-9_]+)?\\b"
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.kirana",
+          "match": "\\b0[xX][0-9a-fA-F][0-9a-fA-F_]*\\b"
+        },
+        {
+          "name": "constant.numeric.binary.kirana",
+          "match": "\\b0[bB][01][01_]*\\b"
+        },
+        {
+          "name": "constant.numeric.octal.kirana",
+          "match": "\\b0[oO][0-7][0-7_]*\\b"
+        },
+        {
+          "name": "constant.numeric.float.kirana",
+          "match": "\\b[0-9][0-9_]*(?:\\.[0-9][0-9_]*(?:[eE][+-]?[0-9][0-9_]*)?|[eE][+-]?[0-9][0-9_]*)\\b"
+        },
+        {
+          "name": "constant.numeric.integer.kirana",
+          "match": "\\b[0-9][0-9_]*\\b"
+        }
+      ]
     },
     "declarations": {
       "patterns": [
         {
-          "match": "\\b(def|kriya)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "match": "(?<![\\p{L}\\p{N}_\\u0C80-\\u0CFF])(def|fn|kriya|ಕ್ರಿಯೆ)(?![\\p{L}\\p{N}_\\u0C80-\\u0CFF])\\s+([\\p{L}_\\u0C80-\\u0CFF][\\p{L}\\p{N}_\\u0C80-\\u0CFF]*)",
           "captures": {
             "1": { "name": "keyword.declaration.function.kirana" },
             "2": { "name": "entity.name.function.kirana" }
           }
         },
         {
-          "match": "\\b(class|roopa)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "match": "(?<![\\p{L}\\p{N}_\\u0C80-\\u0CFF])(class|roopa|ರೂಪ)(?![\\p{L}\\p{N}_\\u0C80-\\u0CFF])\\s+([\\p{L}_\\u0C80-\\u0CFF][\\p{L}\\p{N}_\\u0C80-\\u0CFF]*)",
           "captures": {
             "1": { "name": "keyword.declaration.class.kirana" },
             "2": { "name": "entity.name.type.class.kirana" }
@@ -120,21 +158,25 @@
         }
       ]
     },
+    "modifiers": {
+      "name": "storage.modifier.kirana",
+      "match": "(\\b(public|private|protected|internal|saarva|swanta|vansha|olage)\\b|(?<![\\p{L}\\p{N}_\\u0C80-\\u0CFF])(ಸಾರ್ವ|ಸ್ವಂತ|ವಂಶ|ಒಳಗೆ)(?![\\p{L}\\p{N}_\\u0C80-\\u0CFF]))"
+    },
     "keywords": {
       "name": "keyword.control.kirana",
-      "match": "(\\b(def|lambda|class|enum|match|case|assert|return|yield|if|elif|else|while|for|in|is|break|continue|pass|try|except|finally|raise|with|as|import|from|global|async|await|and|or|not|self|super|kriya|roopa|kodu|taru|adre|inadre|illa|vargu|prati|alli|ide|nillu|munde|bidu|nodu|tappu|kone|yese|jote|aagi|tago|inda|ella|asama|kaayu|mattu|athva|alla|tanna|guru)\\b|(ಕ್ರಿಯೆ|ರೂಪ|ಕೊಡು|ತರು|ಆದರೆ|ಇಲ್ಲದಿದ್ದರೆ|ಇಲ್ಲ|ವರೆಗೆ|ಪ್ರತಿ|ಅಲ್ಲಿ|ಇದೆ|ನಿಲ್ಲು|ಮುಂದೆ|ಬಿಡು|ನೋಡು|ತಪ್ಪು|ಕೊನೆ|ಎಸೆ|ಜೊತೆ|ಆಗಿ|ತಗೋ|ಇಂದ|ಎಲ್ಲ|ಅಸಮ|ಕಾಯು|ಮತ್ತು|ಅಥವಾ|ಅಲ್ಲ|ತನ್ನ))"
+      "match": "(\\b(def|fn|lambda|class|enum|match|case|assert|return|yield|if|elif|else|while|for|in|is|break|continue|pass|try|except|finally|raise|with|as|import|from|global|async|await|and|or|not|self|super|kriya|roopa|kodu|taru|adre|inadre|illa|vargu|prati|alli|ide|nillu|munde|bidu|nodu|tappu|kone|yese|jote|aagi|tago|inda|ella|asama|kaayu|mattu|athva|alla|tanna|guru)\\b|(?<![\\p{L}\\p{N}_\\u0C80-\\u0CFF])(ಇಲ್ಲದಿದ್ದರೆ|ಕ್ರಿಯೆ|ರೂಪ|ಕೊಡು|ತರು|ಆದರೆ|ಇಲ್ಲ|ವರೆಗೆ|ಪ್ರತಿ|ಅಲ್ಲಿ|ಇದೆ|ನಿಲ್ಲು|ಮುಂದೆ|ಬಿಡು|ನೋಡು|ತಪ್ಪು|ಕೊನೆ|ಎಸೆ|ಜೊತೆ|ಆಗಿ|ತಗೋ|ಇಂದ|ಎಲ್ಲ|ಅಸಮ|ಕಾಯು|ಮತ್ತು|ಅಥವಾ|ಅಲ್ಲ|ತನ್ನ|ಗುರು)(?![\\p{L}\\p{N}_\\u0C80-\\u0CFF]))"
     },
     "types": {
       "name": "storage.type.kirana",
-      "match": "(\\b(int|integer|float|bool|boolean|str|string|list|tuple|set|dict|any|dynamic|never|sankhye|dashamsha|tarka|padya|patti|gumpu|dinamika)\\b|(ಸಂಖ್ಯೆ|ದಶಾಂಶ|ತರ್ಕ|ಪಠ್ಯ|ಪಟ್ಟಿ|ಗುಂಪು))"
+      "match": "(\\b(int|integer|float|bool|boolean|str|string|list|tuple|set|dict|any|dynamic|never|sankhye|dashamsha|tarka|padya|patti|gumpu|dinamika)\\b|(?<![\\p{L}\\p{N}_\\u0C80-\\u0CFF])(ಸಂಖ್ಯೆ|ದಶಾಂಶ|ತರ್ಕ|ಪಠ್ಯ|ಪಟ್ಟಿ|ಗುಂಪು)(?![\\p{L}\\p{N}_\\u0C80-\\u0CFF]))"
     },
     "builtins": {
       "name": "support.function.builtin.kirana",
-      "match": "(\\b(print|len|type|sleep|range|mudrisu|vidha|malagu|shreni|Exception|BaseException)\\b|(ಮುದ್ರಿಸು|ವಿಧ|ಮಲಗು|ಶ್ರೇಣಿ))"
+      "match": "(\\b(print|len|type|sleep|range|mudrisu|vidha|malagu|shreni|Exception|BaseException)\\b|(?<![\\p{L}\\p{N}_\\u0C80-\\u0CFF])(ಮುದ್ರಿಸು|ವಿಧ|ಮಲಗು|ಶ್ರೇಣಿ)(?![\\p{L}\\p{N}_\\u0C80-\\u0CFF]))"
     },
     "booleans": {
       "name": "constant.language.kirana",
-      "match": "(\\b(true|false|none|houdu|sullu|shunya)\\b|(ಸರಿ|ಸುಳ್ಳು|ಶೂನ್ಯ))"
+      "match": "(\\b(true|false|none|houdu|sullu|shunya)\\b|(?<![\\p{L}\\p{N}_\\u0C80-\\u0CFF])(ಸರಿ|ಸುಳ್ಳು|ಶೂನ್ಯ)(?![\\p{L}\\p{N}_\\u0C80-\\u0CFF]))"
     },
     "operators": {
       "name": "keyword.operator.kirana",

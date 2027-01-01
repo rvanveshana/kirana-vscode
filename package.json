@@ -1,7 +1,7 @@
 {
   "name": "kiranalang",
   "displayName": "KiranaLang (English, Kannada & Kanglish)",
-  "description": "Full KiranaLang IDE support for Desktop and VS Code for the Web: custom .krn file icon, syntax highlighting, profile-isolated autocomplete & hover, native formatter, direct ProcessExecution runner (no Python venv conflict), multi-file LSP diagnostics, CodeLens Run/Test/Debug, snippets, and WASM execution.",
+  "description": "Official KiranaLang IDE support for Desktop VS Code and VS Code for the Web: trilingual English, Kanglish (kn) & Kannada Unicode (knu) syntax highlighting, multi-file LSP intelligence, native DAP debugger with inline values, formatter, live KiranaLint diagnostics, CodeLens runner, and WebAssembly browser execution.",
   "version": "0.6.0",
   "publisher": "rvanveshana",
   "author": {
@@ -42,9 +42,16 @@
   },
   "categories": ["Programming Languages", "Formatters", "Linters", "Snippets"],
   "activationEvents": ["onLanguage:kirana", "onDebug:kirana"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Workspace-local binaries, kirana.json toolchain pins, and custom executable paths are disabled in untrusted workspaces."
+    }
+  },
   "main": "./src/extension.js",
   "browser": "./src/webExtension.js",
   "scripts": {
+    "test": "node --test",
     "package": "vsce package",
     "publish": "vsce publish"
   },
@@ -255,11 +262,13 @@
         "kirana.lspPath": {
           "type": "string",
           "default": "kirana-lsp",
+          "restricted": true,
           "description": "Path to the kirana-lsp executable."
         },
         "kirana.cliPath": {
           "type": "string",
           "default": "kirana",
+          "restricted": true,
           "description": "Path to the kirana CLI executable."
         },
         "kirana.enableCodeLens": {
@@ -270,6 +279,7 @@
         "kirana.wasmUrl": {
           "type": "string",
           "default": "https://rvanveshana.github.io/kiranalang/kirana-playground.wasm",
+          "restricted": true,
           "description": "WebAssembly runtime URL used by VS Code for the Web (vscode.dev / github.dev)."
         },
         "kirana.lint.enabled": {
@@ -280,6 +290,7 @@
         "kirana.lint.executablePath": {
           "type": "string",
           "default": "",
+          "restricted": true,
           "description": "Optional explicit path to the kiranalint executable (defaults to 'kiranalint' on PATH)."
         },
         "kirana.lint.requireKdoc": {
