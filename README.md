@@ -1,7 +1,7 @@
 # KiranaLang for Visual Studio Code
 
 [![Version](https://img.shields.io/badge/version-0.6.0-14b8a6.svg)](https://github.com/rvanveshana/kirana-vscode/releases)
-[![Docs](https://img.shields.io/badge/docs-KiranaLang-0ea5e9.svg)](https://rvanveshana.github.io/kiranalang/tooling/vscode-extension/)
+[![Docs](https://img.shields.io/badge/docs-Kirana%20VS%20Code-0ea5e9.svg)](https://rvanveshana.github.io/kirana-vscode/latest/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Sponsor: RV Anveshana](https://img.shields.io/badge/sponsor-RV%20Anveshana-8b5cf6.svg)](https://rvanveshana.com)
 

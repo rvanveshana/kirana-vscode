@@ -1,0 +1,40 @@
+{
+  "name": "Kirana VS Code",
+  "version": "v0.6",
+  "versions": ["latest", "v0.6"],
+  "versionGranularity": "minor",
+  "description": "Official VS Code IDE extension for KiranaLang — trilingual syntax, multi-file LSP, visual DAP debugger, live KiranaLint, WASM Web runner, and interactive Visual Pin-Mux Board Map Editor.",
+  "author": "Ravikirana Byadarahalli",
+  "sponsorName": "RV Anveshana",
+  "sponsorUrl": "https://rvanveshana.com",
+  "repoUrl": "https://github.com/rvanveshana/kirana-vscode",
+  "baseUrl": "https://rvanveshana.github.io/kirana-vscode",
+  "docsDir": "docs",
+  "assetsDir": "docs/assets",
+  "sources": [],
+  "outDir": "site",
+  "accent": "#14b8a6",
+  "sponsors": {
+    "enabled": true,
+    "title": "Powered by Our Sponsors",
+    "subtitle": "Independent open-source engineering illuminated by our sponsors and community backers.",
+    "showOnHome": true,
+    "showInRightRail": true,
+    "rotateSeconds": 6,
+    "ctaLabel": "Support via Razorpay",
+    "ctaUrl": "https://razorpay.me/@ravikiranabyadarahalli",
+    "corporateLabel": "Sponsor via RV Anveshana",
+    "corporateUrl": "https://rvanveshana.com/contact/",
+    "items": [
+      {
+        "name": "RV Anveshana",
+        "tier": "platinum",
+        "url": "https://rvanveshana.com",
+        "logo": "https://rvanveshana.com/assets/logos/logo1.svg",
+        "logoDark": "",
+        "showName": true,
+        "tagline": "Founding Sponsor — Open-Source Systems, Tooling & AI Research"
+      }
+    ]
+  }
+}
