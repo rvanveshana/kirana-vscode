@@ -162,6 +162,23 @@
         "priority": "option"
       }
     ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "kirana-ecosystem",
+          "title": "KiranaLang",
+          "icon": "icons/kirana-file.svg"
+        }
+      ]
+    },
+    "views": {
+      "kirana-ecosystem": [
+        {
+          "id": "kirana.ecosystemView",
+          "name": "Kirana Ecosystem"
+        }
+      ]
+    },
     "commands": [
       {
         "command": "kirana.runFile",
@@ -245,6 +262,36 @@
         "command": "kirana.openBoardMapEditor",
         "title": "KiranaLang: Open Visual Board Map Editor",
         "icon": "$(circuit-board)"
+      },
+      {
+        "command": "kirana.addPackage",
+        "title": "KiranaLang: Add Package (kpkg)",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "kirana.removePackage",
+        "title": "KiranaLang: Remove Package (kpkg)",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "kirana.syncPackages",
+        "title": "KiranaLang: Sync Project Dependencies (kpkg sync)",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "kirana.refreshEcosystem",
+        "title": "KiranaLang: Refresh Ecosystem",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "kirana.buildDocs",
+        "title": "KiranaLang: Build Docs (KiranaDoc)",
+        "icon": "$(book)"
+      },
+      {
+        "command": "kirana.generateReport",
+        "title": "KiranaLang: Generate Test Report (KiranaReport)",
+        "icon": "$(graph)"
       }
     ],
     "keybindings": [
@@ -299,6 +346,35 @@
           "when": "editorLangId == kirana",
           "command": "kirana.switchProfile",
           "group": "1_modification@3"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "kirana.addPackage",
+          "when": "view == kirana.ecosystemView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "kirana.syncPackages",
+          "when": "view == kirana.ecosystemView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "kirana.refreshEcosystem",
+          "when": "view == kirana.ecosystemView",
+          "group": "navigation@3"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "kirana.addPackage",
+          "when": "view == kirana.ecosystemView && (viewItem == kiranaGlobalAvailable || viewItem == kiranaProjectAvailable)",
+          "group": "inline@1"
+        },
+        {
+          "command": "kirana.removePackage",
+          "when": "view == kirana.ecosystemView && (viewItem == kiranaGlobalInstalled || viewItem == kiranaProjectInstalled)",
+          "group": "inline@1"
         }
       ]
     },

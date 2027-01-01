@@ -6,6 +6,8 @@ const toolchain = require('./toolchain');
 const { registerDebugger } = require('./debugger');
 const { registerLinter } = require('./linter');
 const { registerBoardMapEditor } = require('./boardMapEditor');
+const kpkgBridge = require('./kpkgBridge');
+const { registerEcosystemView } = require('./ecosystemView');
 
 let vscode = null;
 let LanguageClient = null;
@@ -511,6 +513,19 @@ async function selectBoardMapCommand() {
     description: vscode.workspace.asRelativePath(u, false),
     fsPath: u.fsPath,
   }));
+  const seen = new Set(items.map((i) => path.normalize(i.fsPath).toLowerCase()));
+  const discovered = kpkgBridge.discoverBoardMaps(getActiveProjectRoot() || '');
+  for (const b of discovered) {
+    const norm = path.normalize(b.mapPath).toLowerCase();
+    if (seen.has(norm)) continue;
+    seen.add(norm);
+    items.push({
+      label: `$(chip) ${b.board}`,
+      description: `${b.target || b.id} (${b.source})`,
+      detail: b.mapPath,
+      fsPath: b.mapPath,
+    });
+  }
   items.push({ label: '$(folder-opened) Browse for board.map.json…', fsPath: null });
   const picked = await vscode.window.showQuickPick(items, {
     placeHolder: 'Select board.map.json for KiranaLang --embedded builds',
@@ -729,6 +744,17 @@ function activate(context) {
   registerDebugger(context, getCliPath);
   registerLinter(context, outputChannel);
   registerBoardMapEditor(context, buildEmbeddedFirmwareCommand);
+  const ecosystemProvider = registerEcosystemView(context, {
+    getProjectRoot: getActiveProjectRoot,
+    getCliPath,
+    getCachedCliPath: () => activeToolchain?.cliPath || '',
+    outputChannel,
+  });
+  context.subscriptions.push(
+    manifestWatcher.onDidCreate(() => ecosystemProvider.refresh()),
+    manifestWatcher.onDidChange(() => ecosystemProvider.refresh()),
+    manifestWatcher.onDidDelete(() => ecosystemProvider.refresh())
+  );
 }
 
 function deactivate() {

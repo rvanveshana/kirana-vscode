@@ -104,7 +104,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          name: "KiranaLang VS Code Extension ${{ github.ref_name }}"
+          name: "${{ github.ref_name }}"
           body_path: release_notes.md
           generate_release_notes: false
           append_body: false

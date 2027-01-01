@@ -366,6 +366,12 @@ function activate(context) {
     vscode.commands.registerCommand('kirana.buildEmbedded', desktopOnlyNotice('Embedded firmware builds (kirana build --embedded)')),
     vscode.commands.registerCommand('kirana.selectBoardMap', desktopOnlyNotice('Embedded board map selection')),
     vscode.commands.registerCommand('kirana.openBoardMapEditor', desktopOnlyNotice('Visual Board Map Editor')),
+    vscode.commands.registerCommand('kirana.addPackage', desktopOnlyNotice('KiranaPkg (kpkg) package management')),
+    vscode.commands.registerCommand('kirana.removePackage', desktopOnlyNotice('KiranaPkg (kpkg) package removal')),
+    vscode.commands.registerCommand('kirana.syncPackages', desktopOnlyNotice('KiranaPkg (kpkg) project sync')),
+    vscode.commands.registerCommand('kirana.refreshEcosystem', desktopOnlyNotice('Kirana Ecosystem view')),
+    vscode.commands.registerCommand('kirana.buildDocs', desktopOnlyNotice('KiranaDoc static site generation')),
+    vscode.commands.registerCommand('kirana.generateReport', desktopOnlyNotice('KiranaReport test reporting')),
     vscode.commands.registerCommand('kirana.restartLsp', () => {
       wasmExports = null;
       wasmMemory = null;
