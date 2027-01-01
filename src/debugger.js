@@ -10,6 +10,15 @@ try {
   vscode = null;
 }
 
+/**
+ * Reserved keywords, visibility modifiers, primitive types, and builtin names
+ * across all three KiranaLang profiles (`en`, `kn`, and `knu`).
+ *
+ * Used by {@link collectInlineVariables} to exclude non-variable tokens when
+ * computing inline variable previews while paused in the DAP debugger.
+ *
+ * @type {Set<string>}
+ */
 const KIRANA_KEYWORDS = new Set([
   // English
   'def', 'fn', 'lambda', 'class', 'public', 'private', 'protected', 'internal',
@@ -43,13 +52,31 @@ const PARAM_IDENT_RE = /(?<![\p{L}\p{N}_\u0C80-\u0CFF])([\p{L}_\u0C80-\u0CFF][\p
 const EXPR_IDENT_RE = /(?<![.\p{L}\p{N}_\u0C80-\u0CFF])([\p{L}_\u0C80-\u0CFF][\p{L}\p{N}_\u0C80-\u0CFF]*)(?![\p{L}\p{N}_\u0C80-\u0CFF])/gu;
 
 /**
- * Strips comments, single-line string literals, and triple-quoted multiline string
- * literals from a source line while preserving exact character column offsets so
- * InlineValue ranges align accurately.
+ * Masks comments, single-line string literals, and triple-quoted multiline
+ * string literals in a source line with spaces while preserving exact column
+ * indices so VS Code `InlineValue` ranges align with the original document.
  *
- * @param {string} line
- * @param {string|null} initialTripleQuote - `"""`, `'''`, or `null`
- * @returns {{ masked: string, multilineQuote: string|null }}
+ * Tracks whether the line ends inside an open `"""` or `'''` block so callers
+ * scanning sequential lines can propagate multiline string state accurately.
+ *
+ * @param {string} line - Single line of KiranaLang source code.
+ * @param {'"""' | "'''" | null} [initialTripleQuote=null] - Active triple-quote delimiter inherited from the previous line, or `null`.
+ * @returns {{ masked: string, multilineQuote: '"""' | "'''" | null }}
+ *   Space-masked line text and the multiline string delimiter still open at end-of-line (if any).
+ *
+ * @example
+ * // Comments and string contents are masked while keeping identifier offsets intact
+ * maskStringsAndComments('msg = "hello" # comment');
+ * // => { masked: 'msg =         ', multilineQuote: null }
+ *
+ * @example
+ * // Tracking triple-quoted strings across multiple lines
+ * const l1 = maskStringsAndComments('doc = """start', null);
+ * // l1.multilineQuote === '"""'
+ * const l2 = maskStringsAndComments('ignored_var = 42', l1.multilineQuote);
+ * // l2.masked === '                ' && l2.multilineQuote === '"""'
+ * const l3 = maskStringsAndComments('end"""', l2.multilineQuote);
+ * // l3.multilineQuote === null
  */
 function maskStringsAndComments(line, initialTripleQuote = null) {
   let out = '';
@@ -107,13 +134,41 @@ function maskStringsAndComments(line, initialTripleQuote = null) {
 }
 
 /**
- * Pure helper that collects inline variable lookup descriptors across `lines`
- * for lines in `[startLine, endLine]`, tracking multiline string state from line 0.
+ * Collects inline variable lookup descriptors across `lines` for the inclusive
+ * line range `[startLine, endLine]` while tracking multiline string state from
+ * line 0.
  *
- * @param {string[]} lines
- * @param {number} startLine
- * @param {number} endLine
+ * Supports English (`en`), Kanglish (`kn`), and Kannada Unicode (`knu`)
+ * identifiers and visibility modifiers (`public`, `saarva`, `ಸಾರ್ವ`, etc.).
+ * Skips comments, import statements, keywords/builtins, type annotations
+ * (`x: int`), and direct function call targets (`helper(...)`), while still
+ * exposing function parameters on declaration headers when paused inside the
+ * function body.
+ *
+ * @param {string[]} lines - All source lines from line 0 through at least `endLine`.
+ * @param {number} startLine - Inclusive 0-based first viewport line to collect.
+ * @param {number} endLine - Inclusive 0-based last line to collect (typically the stopped line).
  * @returns {Array<{ line: number, startCol: number, endCol: number, name: string }>}
+ *   Ordered variable descriptors with exact 0-based column ranges.
+ *
+ * @example
+ * // English function with visibility modifier and helper call (helper is excluded)
+ * collectInlineVariables([
+ *   'public def add(a: int, b: int) -> int:',
+ *   '    total = a + helper(b)',
+ *   '    return total',
+ * ], 0, 2);
+ * // => 0:a, 0:b, 1:total, 1:a, 1:b, 2:total
+ *
+ * @example
+ * // Viewport starting mid-multiline string still ignores identifiers inside the string
+ * collectInlineVariables(['doc = """', 'fake = 1', '"""', 'real = 2'], 1, 3);
+ * // => [{ line: 3, startCol: 0, endCol: 4, name: 'real' }]
+ *
+ * @example
+ * // Kannada Unicode identifiers and visibility modifiers
+ * collectInlineVariables(['ಸಾರ್ವ ಕ್ರಿಯೆ ಕೂಡಿಸು(ಎ: ಸಂಖ್ಯೆ):', '    ಕೊಡು ಎ'], 0, 1);
+ * // => 0:ಎ, 1:ಎ
  */
 function collectInlineVariables(lines, startLine, endLine) {
   const results = [];
@@ -184,7 +239,30 @@ function collectInlineVariables(lines, startLine, endLine) {
   return results;
 }
 
+/**
+ * VS Code `InlineValuesProvider` that displays live variable values beside
+ * executed KiranaLang lines while paused at a breakpoint or step.
+ *
+ * Runs only while the DAP debugger is stopped (zero runtime overhead during
+ * normal execution) and stops scanning at `context.stoppedLocation` so lines
+ * not yet executed are not evaluated prematurely.
+ *
+ * @example
+ * vscode.languages.registerInlineValuesProvider(
+ *   { language: 'kirana' },
+ *   new KiranaInlineValuesProvider()
+ * );
+ */
 class KiranaInlineValuesProvider {
+  /**
+   * Computes `InlineValueVariableLookup` items for the visible viewport up to
+   * the debugger's current stopped line.
+   *
+   * @param {import('vscode').TextDocument} document - Paused `.krn` document.
+   * @param {import('vscode').Range} viewPort - Visible editor line range.
+   * @param {import('vscode').InlineValueContext} context - Debugger pause context containing `stoppedLocation`.
+   * @returns {import('vscode').InlineValueVariableLookup[]} Inline variable lookup descriptors.
+   */
   provideInlineValues(document, viewPort, context) {
     const stoppedLine = context.stoppedLocation ? context.stoppedLocation.end.line : viewPort.end.line;
     const startLine = Math.max(0, viewPort.start.line);
@@ -205,6 +283,25 @@ class KiranaInlineValuesProvider {
   }
 }
 
+/**
+ * Registers KiranaLang's native Debug Adapter Protocol (DAP) integration in VS Code.
+ *
+ * Wires up four debugger capabilities:
+ * 1. {@link KiranaInlineValuesProvider} for live inline variable previews.
+ * 2. The `kirana.debugFile` command (auto-saving dirty `.krn` files and launching
+ *    a `kirana` debug session with `stopOnEntry: true`).
+ * 3. `DebugAdapterDescriptorFactory` spawning `<kirana> dap`.
+ * 4. `DebugConfigurationProvider` providing a zero-config `F5` launch profile
+ *    when `.vscode/launch.json` is absent.
+ *
+ * @param {import('vscode').ExtensionContext} context - Extension lifecycle context.
+ * @param {() => Promise<string>} getCliPath - Async resolver returning the active `kirana` binary path.
+ * @returns {void}
+ *
+ * @example
+ * // Called during Desktop extension activation in src/extension.js
+ * registerDebugger(context, getCliPath);
+ */
 function registerDebugger(context, getCliPath) {
   context.subscriptions.push(
     vscode.languages.registerInlineValuesProvider({ language: 'kirana' }, new KiranaInlineValuesProvider()),

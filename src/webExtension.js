@@ -283,20 +283,51 @@ async function switchProfileInWeb() {
   scheduleDocumentCheck(doc);
 }
 
+/**
+ * Provides browser-friendly inline CodeLens actions (`▶ Run in Browser (WASM)`
+ * and `✓ Check`) at line 0 of `.krn` files in VS Code for the Web
+ * (`vscode.dev` / `github.dev`).
+ *
+ * Respects `kirana.enableCodeLens` and refreshes immediately when the setting
+ * changes.
+ *
+ * @example
+ * const provider = new KiranaWebCodeLensProvider();
+ * vscode.languages.registerCodeLensProvider({ language: 'kirana' }, provider);
+ */
 class KiranaWebCodeLensProvider {
+  /**
+   * Initializes the CodeLens change emitter.
+   */
   constructor() {
     this._onDidChangeCodeLenses = new vscode.EventEmitter();
     this.onDidChangeCodeLenses = this._onDidChangeCodeLenses.event;
   }
 
+  /**
+   * Fires `onDidChangeCodeLenses` so VS Code refreshes web CodeLens buttons.
+   *
+   * @returns {void}
+   */
   refresh() {
     this._onDidChangeCodeLenses.fire();
   }
 
+  /**
+   * Releases the underlying `EventEmitter`.
+   *
+   * @returns {void}
+   */
   dispose() {
     this._onDidChangeCodeLenses.dispose();
   }
 
+  /**
+   * Returns Run-in-Browser and Check CodeLens items anchored to `(0, 0)` when
+   * `kirana.enableCodeLens` is enabled.
+   *
+   * @returns {import('vscode').CodeLens[]} CodeLens entries (empty if disabled).
+   */
   provideCodeLenses() {
     if (!vscode.workspace.getConfiguration('kirana').get('enableCodeLens', true)) {
       return [];
@@ -317,6 +348,27 @@ function desktopOnlyNotice(featureName) {
   };
 }
 
+/**
+ * Activates the browser extension entrypoint (`browser` field in `package.json`)
+ * for VS Code for the Web (`vscode.dev` and `github.dev`).
+ *
+ * Initializes the `KiranaLang (Web)` output channel, live `kirana` diagnostic
+ * collection (300ms debounced WASM checks with multi-file workspace VFS sync up
+ * to 32 `.krn` files, 128-byte path limit, and 256 KiB per-file limit),
+ * browser CodeLens actions, profile switcher, and full command parity for all
+ * contributed commands (displaying a Desktop-only notice for native-only tools
+ * such as DAP debugging, `kirana fmt`, KiranaLint, `kpkg`, and embedded builds).
+ *
+ * Reloads the cached WebAssembly instance whenever `kirana.wasmUrl` changes or
+ * the user runs `kirana.restartLsp`.
+ *
+ * @param {import('vscode').ExtensionContext} context - Extension lifecycle context.
+ * @returns {void}
+ *
+ * @example
+ * // Invoked automatically by the VS Code Web Extension Host on vscode.dev / github.dev
+ * activate(context);
+ */
 function activate(context) {
   diagCollection = vscode.languages.createDiagnosticCollection('kirana');
   outputChannel = vscode.window.createOutputChannel('KiranaLang (Web)');
@@ -385,6 +437,17 @@ function activate(context) {
   }
 }
 
+/**
+ * Deactivates the Web extension entrypoint, clearing all pending diagnostic
+ * debounce timers and releasing references to the instantiated WebAssembly
+ * module and linear memory.
+ *
+ * @returns {void}
+ *
+ * @example
+ * // Invoked by VS Code Web Extension Host on shutdown or reload
+ * deactivate();
+ */
 function deactivate() {
   for (const timer of debounceTimers.values()) {
     clearTimeout(timer);

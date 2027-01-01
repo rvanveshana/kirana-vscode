@@ -1,5 +1,11 @@
 'use strict';
 
+/**
+ * Allowed zero-GC sized primitive types for `extern_symbols` parameter and
+ * return declarations in `board.map.json`.
+ *
+ * @type {Set<string>}
+ */
 const SIZED_TYPES = new Set(['void', 'bool', 'u8', 'u16', 'u32', 'i32', 'i64', 'f32', 'f64', 'usize']);
 const ADDR_RE = /^(0[xX][0-9a-fA-F]+|[0-9]+)$/;
 
@@ -22,6 +28,31 @@ const ROLE_MATCHERS = {
   usb_dm: (fn) => /USB[_-]?(?:DM|D-)/i.test(fn),
 };
 
+/**
+ * Parses a register address or numeric offset from either a non-negative
+ * integer or a decimal/hexadecimal string (`0x...` or digits).
+ *
+ * Returns `null` for negative numbers, floats, malformed hex strings, or
+ * non-string/non-number values.
+ *
+ * @param {number | string | null | undefined} v - Raw address value from a board map or catalog.
+ * @returns {number | null} Non-negative integer value, or `null` if invalid.
+ *
+ * @example
+ * // Hexadecimal MMIO base address
+ * parseAddrValue('0x40020800');
+ * // => 1073874944
+ *
+ * @example
+ * // Integer or decimal string offset
+ * parseAddrValue(24);      // => 24
+ * parseAddrValue('1024');  // => 1024
+ *
+ * @example
+ * // Invalid inputs return null
+ * parseAddrValue('NOT_HEX'); // => null
+ * parseAddrValue(-1);        // => null
+ */
 function parseAddrValue(v) {
   if (typeof v === 'number' && Number.isInteger(v) && v >= 0) return v;
   if (typeof v === 'string' && ADDR_RE.test(v.trim())) {
@@ -31,6 +62,35 @@ function parseAddrValue(v) {
   return null;
 }
 
+/**
+ * Extracts every physical pin assignment declared across all peripheral
+ * sections of a `board.map.json` object.
+ *
+ * Scans `pins`, `uarts`, `i2cs`, `spis`, `pwms`, `adcs`, `dacs`, `cans`,
+ * `timers`, `interrupts`, and (when `usb.enabled` is true) `usb.dp_pin` /
+ * `usb.dm_pin`. Empty or whitespace-only pin fields are omitted. Each returned
+ * entry includes a case-normalized uppercase `key` for conflict grouping.
+ *
+ * @param {object | null | undefined} mapObj - Parsed `board.map.json` object.
+ * @returns {Array<{ pin: string, key: string, owner: string, kind: string, role: string, section: string, entryName: string, field: string }>}
+ *   Flat list of active pin bindings with owner labels and peripheral roles.
+ *
+ * @example
+ * const assignments = collectPinAssignments({
+ *   pins: { LED: { pin: 'PC13' } },
+ *   uarts: { CONSOLE: { tx_pin: 'PA9', rx_pin: 'PA10' } },
+ * });
+ * // => [
+ * //   { pin: 'PC13', key: 'PC13', owner: 'Pin.LED', kind: 'gpio', role: 'gpio', section: 'pins', entryName: 'LED', field: 'pin' },
+ * //   { pin: 'PA9',  key: 'PA9',  owner: 'Uart.CONSOLE.tx', kind: 'uart', role: 'uart_tx', ... },
+ * //   { pin: 'PA10', key: 'PA10', owner: 'Uart.CONSOLE.rx', kind: 'uart', role: 'uart_rx', ... },
+ * // ]
+ *
+ * @example
+ * // Disabled USB pins are excluded from active assignments
+ * collectPinAssignments({ usb: { enabled: false, dp_pin: 'PA12', dm_pin: 'PA11' } });
+ * // => []
+ */
 function collectPinAssignments(mapObj) {
   const assignments = [];
   const add = (pin, owner, kind, role, section, entryName, field) => {
@@ -82,6 +142,32 @@ function collectPinAssignments(mapObj) {
   return assignments;
 }
 
+/**
+ * Detects duplicate physical pin assignments across all peripherals in a board map.
+ *
+ * Comparison is case-insensitive (`'pa5'` and `'PA5'` collide) and works with
+ * or without a `board.catalog.json` datasheet. Returns one conflict record per
+ * contended physical pin listing every claiming owner.
+ *
+ * @param {object | null | undefined} mapObj - Parsed `board.map.json` object.
+ * @returns {Array<{ pin: string, owners: string[] }>} List of physical pin conflicts (empty when clean).
+ *
+ * @example
+ * // Conflict between a GPIO pin and an SPI clock line (case-insensitive)
+ * detectPinConflicts({
+ *   pins: { LED: { pin: 'PA5' } },
+ *   spis: { FLASH: { sck_pin: 'pa5', mosi_pin: 'PA7' } },
+ * });
+ * // => [{ pin: 'PA5', owners: ['Pin.LED', 'Spi.FLASH.sck'] }]
+ *
+ * @example
+ * // Distinct pins produce no conflicts
+ * detectPinConflicts({
+ *   pins: { LED: { pin: 'PC13' } },
+ *   uarts: { CONSOLE: { tx_pin: 'PA9', rx_pin: 'PA10' } },
+ * });
+ * // => []
+ */
 function detectPinConflicts(mapObj) {
   const usage = new Map();
   for (const a of collectPinAssignments(mapObj)) {
@@ -99,6 +185,34 @@ function detectPinConflicts(mapObj) {
   return conflicts;
 }
 
+/**
+ * Checks whether a single catalog pin supports a requested peripheral role
+ * (such as `uart_tx`, `i2c_sda`, `spi_sck`, `pwm`, `adc`, or `usb_dp`).
+ *
+ * Matches against `catalogPin.functions` using silicon-agnostic alternate
+ * function patterns (`UART`/`USART`/`SERCOM`, `I2C`/`TWI`, `SPI`, `TIM`/`TCC`,
+ * `ADC`/`AIN`, `CAN`/`FDCAN`/`TWAI`, `USB_DP`/`USB_DM`). Always returns `true`
+ * for `'gpio'` and for unrecognized roles.
+ *
+ * @param {{ pin?: string, functions?: string[] } | null | undefined} catalogPin - Pin entry from `board.catalog.json`.
+ * @param {string} role - Normalized role identifier (e.g. `'uart_tx'`, `'i2c_scl'`, `'adc'`, `'gpio'`).
+ * @returns {boolean} `true` if the pin advertises a matching alternate function.
+ *
+ * @example
+ * // STM32 PA9 supports USART1_TX
+ * pinSupportsRole({ pin: 'PA9', functions: ['GPIO', 'USART1_TX'] }, 'uart_tx');
+ * // => true
+ *
+ * @example
+ * // PC13 does not support UART TX
+ * pinSupportsRole({ pin: 'PC13', functions: ['GPIO', 'ONBOARD_LED'] }, 'uart_tx');
+ * // => false
+ *
+ * @example
+ * // GPIO role is universally allowed
+ * pinSupportsRole({ pin: 'PC13', functions: [] }, 'gpio');
+ * // => true
+ */
 function pinSupportsRole(catalogPin, role) {
   const matcher = ROLE_MATCHERS[role];
   if (!matcher) return true;
@@ -107,6 +221,26 @@ function pinSupportsRole(catalogPin, role) {
   return fns.some((fn) => matcher(String(fn)));
 }
 
+/**
+ * Partitions all pins in a chip catalog into `compatible` and `other` buckets
+ * for a given peripheral role.
+ *
+ * Used by both the validator (to suggest valid pins in `CAT-AF` error messages)
+ * and the Visual Pin-Mux inspector dropdowns (to group compatible pins first).
+ *
+ * @param {{ pins?: Array<{ pin: string, functions?: string[] }> } | null | undefined} catalogObj - Parsed `board.catalog.json`.
+ * @param {string} role - Target peripheral role (e.g. `'i2c_sda'`, `'spi_mosi'`, `'adc'`).
+ * @returns {{ compatible: object[], other: object[] }} Partitioned arrays preserving catalog pin order.
+ *
+ * @example
+ * const { compatible, other } = getCompatiblePins(stm32Catalog, 'uart_tx');
+ * // compatible.map(p => p.pin) => ['PA2', 'PA9', 'PB6']
+ *
+ * @example
+ * // Missing or empty catalog yields empty arrays
+ * getCompatiblePins(null, 'adc');
+ * // => { compatible: [], other: [] }
+ */
 function getCompatiblePins(catalogObj, role) {
   const pins = Array.isArray(catalogObj?.pins) ? catalogObj.pins : [];
   const compatible = [];
@@ -118,6 +252,51 @@ function getCompatiblePins(catalogObj, role) {
   return { compatible, other };
 }
 
+/**
+ * Validates a `board.map.json` object against schema invariants, pin-conflict
+ * rules, and (when provided) a chip's `board.catalog.json` datasheet.
+ *
+ * Always-on checks (no catalog required):
+ * - Root object, `schema_version === 1` (`MAP-001`, `MAP-002`), and non-empty `target` (`MAP-003`).
+ * - GPIO `mode`, `bit` bounds `0..31`, MMIO `base` address syntax, and `c_hal` callback presence (`PIN-001`..`PIN-004`).
+ * - `extern_symbols` names, duplicate warnings, and sized primitive types (`EXT-001`..`EXT-004`).
+ * - Case-insensitive physical pin collisions across all peripherals (`PIN-CONFLICT`).
+ *
+ * Optional catalog checks (when `catalogObj.pins` is an array):
+ * - Flash/RAM size bounds (`CAT-MEM`) and rated max clock frequency (`CAT-CLK`).
+ * - Unknown physical pins (`CAT-PIN`) and alternate-function compatibility with valid-pin hints (`CAT-AF`).
+ * - MMIO GPIO `base` and `bit` drift from datasheet values (`CAT-REG`, `CAT-BIT`, flagged `fixable: true`).
+ *
+ * When no catalog is provided, emits a non-blocking `info` diagnostic (`CAT-MISSING`).
+ *
+ * @param {object | null | undefined} mapObj - Parsed `board.map.json` object.
+ * @param {object | null | undefined} catalogObj - Optional parsed `board.catalog.json` datasheet.
+ * @returns {{
+ *   diagnostics: Array<{ severity: 'error' | 'warning' | 'info', code: string, message: string, pin?: string, fixable?: boolean }>,
+ *   errorCount: number,
+ *   warningCount: number,
+ *   infoCount: number,
+ *   fixableCount: number,
+ *   usageByPin: Record<string, { pin: string, owners: string[], kinds: string[] }>
+ * }} Structured validation report and per-pin usage map.
+ *
+ * @example
+ * // Validating with a chip catalog (returns zero errors/warnings for a clean map)
+ * const report = validateBoardMap(stm32Map, stm32Catalog);
+ * // report.errorCount === 0 && report.warningCount === 0
+ *
+ * @example
+ * // Free-form editing without a catalog emits CAT-MISSING info while still checking conflicts
+ * const report = validateBoardMap(customMap, null);
+ * // report.diagnostics.some(d => d.code === 'CAT-MISSING') === true
+ *
+ * @example
+ * // Detecting fixable MMIO register drift against the catalog
+ * const report = validateBoardMap(driftedMap, stm32Catalog);
+ * if (report.fixableCount > 0) {
+ *   const repaired = applyMutation(driftedMap, stm32Catalog, { kind: 'autoFixPinRegs' });
+ * }
+ */
 function validateBoardMap(mapObj, catalogObj) {
   const diagnostics = [];
   const push = (severity, code, message, extra = {}) => {
@@ -289,6 +468,29 @@ function summarizeValidation(diagnostics, mapObj) {
   };
 }
 
+/**
+ * Computes the geometric pin distribution for the interactive SVG chip diagram.
+ *
+ * Selects a 2-sided `'dip'` layout when the package name contains `DIP`,
+ * `TSSOP`, or `SOIC`, or when total pins `<= 16`; otherwise distributes pins
+ * counter-clockwise across all 4 sides (`left`, `bottom`, `right`, `top`) for
+ * `'qfn'`/`LQFP` packages. Every pin in `catalogObj.pins` is placed on exactly
+ * one side with zero dropped pins.
+ *
+ * @param {{ package?: string, pins?: object[] } | null | undefined} catalogObj - Parsed chip catalog.
+ * @returns {{ style: 'dip' | 'qfn', package: string, left: object[], right: object[], top: object[], bottom: object[] }}
+ *   Layout descriptor consumed by {@link renderBoardMapHtml}.
+ *
+ * @example
+ * // Raspberry Pi Pico (DIP40) -> 2-sided layout
+ * const dip = computeChipLayout({ package: 'DIP40', pins: rp2040Pins });
+ * // dip.style === 'dip' && dip.top.length === 0 && dip.bottom.length === 0
+ *
+ * @example
+ * // STM32F411 (UFQFPN48) -> 4-sided layout
+ * const qfn = computeChipLayout({ package: 'UFQFPN48', pins: stm32Pins });
+ * // qfn.style === 'qfn' && (qfn.left.length + qfn.right.length + qfn.top.length + qfn.bottom.length === stm32Pins.length)
+ */
 function computeChipLayout(catalogObj) {
   const pins = Array.isArray(catalogObj?.pins) ? catalogObj.pins : [];
   const pkg = String(catalogObj?.package || '').toUpperCase();
@@ -337,6 +539,39 @@ function setNested(obj, dotPath, value) {
   cur[parts[parts.length - 1]] = value;
 }
 
+/**
+ * Pure state reducer that applies a single Visual Pin-Mux Editor mutation to a
+ * cloned copy of `mapObj` without mutating the input object.
+ *
+ * Supported `action.kind` values:
+ * - `'setField'`: sets a dot-delimited nested path (e.g. `'rtos.mode'`, `'catalog'`).
+ * - `'addPin'` / `'updatePin'` / `'deletePin'`: CRUD on `pins` (auto-fills `base`/`bit` from `catalogObj` for MMIO pins).
+ * - `'addPeripheral'` / `'updatePeripheral'` / `'deletePeripheral'`: CRUD on `uarts`, `i2cs`, `spis`, `pwms`, `adcs`, `cans`, `timers`, `dacs`.
+ * - `'addExtern'` / `'deleteExtern'`: CRUD on `extern_symbols` (filtering parameter types against {@link SIZED_TYPES}).
+ * - `'assignCatalogPin'`: click-on-chip quick-assign (`gpio`, `uart_tx`, `uart_rx`, `i2c_sda`, `i2c_scl`, `spi_*`, `pwm`, `adc`) or `'unassign'`.
+ * - `'autoFixPinRegs'`: repairs all MMIO `pins.*.base` and `pins.*.bit` fields from `catalogObj`.
+ *
+ * Unrecognized actions or invalid inputs return a deep clone unchanged.
+ *
+ * @param {object | null | undefined} mapObj - Current board map object.
+ * @param {object | null | undefined} catalogObj - Optional chip catalog used for register auto-fill and auto-fix.
+ * @param {object | null | undefined} action - Discriminated mutation action payload with `.kind`.
+ * @returns {object} Newly cloned and updated board map object.
+ *
+ * @example
+ * // Adding a GPIO pin automatically populates MMIO base and bit from the catalog
+ * const next = applyMutation(map, stm32Catalog, { kind: 'addPin', name: 'RELAY', pin: 'PC14' });
+ * // next.pins.RELAY.base === '0x40020800' && next.pins.RELAY.bit === 14
+ *
+ * @example
+ * // Quick-assigning a pin directly from the SVG chip diagram, then unassigning it
+ * let next = applyMutation(map, stm32Catalog, { kind: 'assignCatalogPin', pin: 'PA9', role: 'uart_tx' });
+ * next = applyMutation(next, stm32Catalog, { kind: 'assignCatalogPin', pin: 'PA9', role: 'unassign' });
+ *
+ * @example
+ * // One-click auto-fix for mismatched MMIO register bases and bit numbers
+ * const fixed = applyMutation(driftedMap, stm32Catalog, { kind: 'autoFixPinRegs' });
+ */
 function applyMutation(mapObj, catalogObj, action) {
   const next = cloneMap(mapObj);
   if (!action || typeof action !== 'object') return next;
