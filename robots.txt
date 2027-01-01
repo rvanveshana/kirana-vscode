@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /kirana-vscode/latest/
+Disallow: /kirana-vscode/v*/
+Sitemap: https://rvanveshana.github.io/kirana-vscode/sitemap.xml
