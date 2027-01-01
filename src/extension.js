@@ -5,6 +5,7 @@ const { execFile } = require('child_process');
 const toolchain = require('./toolchain');
 const { registerDebugger } = require('./debugger');
 const { registerLinter } = require('./linter');
+const { registerBoardMapEditor } = require('./boardMapEditor');
 
 let vscode = null;
 let LanguageClient = null;
@@ -24,6 +25,7 @@ let profileStatusBar;
 let runStatusBar;
 let versionStatusBar;
 let activeToolchain = null;
+let selectedBoardMap = null;
 const toolchainCache = new Map();
 
 function detectProfileFromLines(lines) {
@@ -502,6 +504,105 @@ async function startClient() {
   }
 }
 
+async function selectBoardMapCommand() {
+  const uris = await vscode.workspace.findFiles('**/*.map.json', '**/node_modules/**', 50);
+  const items = uris.map((u) => ({
+    label: path.basename(u.fsPath),
+    description: vscode.workspace.asRelativePath(u, false),
+    fsPath: u.fsPath,
+  }));
+  items.push({ label: '$(folder-opened) Browse for board.map.json…', fsPath: null });
+  const picked = await vscode.window.showQuickPick(items, {
+    placeHolder: 'Select board.map.json for KiranaLang --embedded builds',
+  });
+  if (!picked) return null;
+  if (picked.fsPath) {
+    selectedBoardMap = picked.fsPath;
+  } else {
+    const browsed = await vscode.window.showOpenDialog({
+      canSelectMany: false,
+      filters: { 'Board Map JSON': ['json'] },
+      openLabel: 'Select board.map.json',
+    });
+    if (!browsed || !browsed[0]) return null;
+    selectedBoardMap = browsed[0].fsPath;
+  }
+  vscode.window.showInformationMessage(`Active embedded board map: ${path.basename(selectedBoardMap)}`);
+  return selectedBoardMap;
+}
+
+async function buildEmbeddedFirmwareCommand(explicitMapPath = null) {
+  const mapPath = (typeof explicitMapPath === 'string' && explicitMapPath)
+    ? explicitMapPath
+    : (selectedBoardMap || (await selectBoardMapCommand()));
+  if (!mapPath) return;
+  selectedBoardMap = mapPath;
+
+  let krnFile = null;
+  const editor = vscode.window.activeTextEditor;
+  if (editor && editor.document.languageId === 'kirana' && !editor.document.isUntitled) {
+    if (editor.document.isDirty) await editor.document.save();
+    krnFile = editor.document.fileName;
+  } else {
+    const krnUris = await vscode.workspace.findFiles('**/*.krn', '**/node_modules/**', 50);
+    const pickedKrn = await vscode.window.showQuickPick(
+      krnUris.map((u) => ({ label: path.basename(u.fsPath), description: vscode.workspace.asRelativePath(u, false), fsPath: u.fsPath })),
+      { placeHolder: 'Select .krn embedded firmware entry file to compile' }
+    );
+    if (!pickedKrn) return;
+    krnFile = pickedKrn.fsPath;
+  }
+
+  const fmtPick = await vscode.window.showQuickPick(
+    [
+      { label: '.bin', description: 'Flashable raw binary (ST-Link / esptool / bossac / dfu-util)', ext: '.bin', staticLib: false },
+      { label: '.hex', description: 'Flashable Intel HEX (STM32Cube / nrfjprog / openocd)', ext: '.hex', staticLib: false },
+      { label: '.elf', description: 'Linked ELF image for GDB / OpenOCD / probe-rs', ext: '.elf', staticLib: false },
+      { label: '.a + .h (Static Library)', description: 'C static archive + header for ESP-IDF / Zephyr / FreeRTOS', ext: '.a', staticLib: true },
+      { label: '.o (Relocatable Object)', description: 'Bare-metal object file', ext: '.o', staticLib: false },
+    ],
+    { placeHolder: 'Select embedded firmware output format' }
+  );
+  if (!fmtPick) return;
+
+  const cli = await getCliPath();
+  if (!activeToolchain || !activeToolchain.installed) {
+    await refreshToolchain(true, true);
+    if (!activeToolchain || !activeToolchain.installed) return;
+  }
+  const cwd = findProjectRoot(krnFile);
+  const stem = path.basename(krnFile, '.krn');
+  const outName = fmtPick.staticLib ? `lib${stem}.a` : `${stem}${fmtPick.ext}`;
+  const outPath = path.join(cwd, 'dist', outName);
+  const args = ['build', '--embedded'];
+  if (fmtPick.staticLib) args.push('--static-lib');
+  args.push('--map', mapPath, krnFile, '-o', outPath);
+
+  const execution = new vscode.ProcessExecution(activeToolchain.cliPath || cli, args, { cwd });
+  const task = new vscode.Task(
+    { type: 'kirana', command: 'build-embedded' },
+    vscode.TaskScope.Workspace,
+    `kirana build --embedded (${outName})`,
+    'KiranaLang',
+    execution
+  );
+  task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, panel: vscode.TaskPanelKind.Dedicated, clear: true };
+  await vscode.tasks.executeTask(task);
+}
+
+async function openBoardMapEditorCommand() {
+  const editor = vscode.window.activeTextEditor;
+  let targetUri = null;
+  if (editor && editor.document.fileName.endsWith('.map.json')) {
+    targetUri = editor.document.uri;
+  } else {
+    const picked = selectedBoardMap || (await selectBoardMapCommand());
+    if (picked) targetUri = vscode.Uri.file(picked);
+  }
+  if (!targetUri) return;
+  await vscode.commands.executeCommand('vscode.openWith', targetUri, 'kirana.boardMapEditor');
+}
+
 function activate(context) {
   outputChannel = vscode.window.createOutputChannel('KiranaLang');
   context.subscriptions.push(outputChannel);
@@ -619,10 +720,15 @@ function activate(context) {
       await refreshToolchain(false, true);
       await restartLspClient();
       vscode.window.showInformationMessage('KiranaLang Language Server restarted.');
-    })
+    }),
+    vscode.commands.registerCommand('kirana.buildFile', () => executeKiranaTask('build', false)),
+    vscode.commands.registerCommand('kirana.buildEmbedded', () => buildEmbeddedFirmwareCommand(null)),
+    vscode.commands.registerCommand('kirana.selectBoardMap', selectBoardMapCommand),
+    vscode.commands.registerCommand('kirana.openBoardMapEditor', openBoardMapEditorCommand)
   );
   registerDebugger(context, getCliPath);
   registerLinter(context, outputChannel);
+  registerBoardMapEditor(context, buildEmbeddedFirmwareCommand);
 }
 
 function deactivate() {

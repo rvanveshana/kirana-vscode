@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rvanveshana.github.io/kiranalang/schemas/kirana.schema.json",
+  "title": "KiranaLang Project Manifest (kirana.json)",
+  "type": "object",
+  "properties": {
+    "name": { "type": "string", "minLength": 1 },
+    "version": { "type": "string" },
+    "kiranaVersion": { "type": "string", "description": "Pinned KiranaLang toolchain tag (e.g. 'v0.6.1')." },
+    "entry": { "type": "string", "description": "Default entry .krn file path." },
+    "language": { "type": "string", "enum": ["en", "kn", "knu"], "default": "en" },
+    "boardMap": { "type": "string", "description": "Default board.map.json path for --embedded firmware builds." },
+    "paths": {
+      "type": "object",
+      "properties": {
+        "src": { "type": "string" },
+        "deps": { "type": "string" },
+        "devDeps": { "type": "string" },
+        "tests": { "type": "string" },
+        "out": { "type": "string" }
+      }
+    },
+    "libDirs": { "type": "array", "items": { "type": "string" } },
+    "build": {
+      "type": "object",
+      "properties": {
+        "binName": { "type": "string" },
+        "target": { "type": "string" }
+      }
+    }
+  }
+}

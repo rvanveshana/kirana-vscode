@@ -33,6 +33,12 @@ When you open a `.krn` file on Desktop VS Code, the extension automatically dete
 
 For live KEP-001 style checks and KEP-002 `##` KDoc documentation validation, install [`kiranalint`](https://github.com/rvanveshana/kiranalint) and ensure it is on your `PATH` (or set `kirana.lint.executablePath`).
 
+### 4. Embedded Firmware & Visual Pin-Mux Board Map Editor (`*.map.json`)
+
+- **Embedded Syntax & Snippets**: Full highlighting for zero-GC sized types (`u8`, `u16`, `u32`, `i32`, `f32`, `usize`, `void`, `array`) and hardware handles (`Pin`, `Uart`, `I2c`, `Spi`, `Pwm`, `Adc`, `Delay`), plus `emb-main`, `emb-i2c`, and `emb-buf` snippets.
+- **Offline JSON Schema IntelliSense**: Built-in autocomplete and validation for `board.map.json` and `kirana.json`.
+- **Visual Pin-Mux Custom Editor**: Open any `*.map.json` file with **`KiranaLang: Open Visual Board Map Editor`** (or right-click → *Open With…*) to configure pins, UART/I2C/SPI/PWM/ADC buses, RTOS, USB, Wi-Fi/BLE, and detect pin conflicts live against sibling `board.catalog.json` datasheets — with one-click Raw JSON toggle and **`KiranaLang: Build Embedded Firmware (.bin / .hex / .elf / .a)`**.
+
 ---
 
 ## Trilingual Language Profiles

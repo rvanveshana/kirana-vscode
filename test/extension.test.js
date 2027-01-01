@@ -9,6 +9,7 @@ const toolchain = require('../src/toolchain');
 const dbg = require('../src/debugger');
 const ext = require('../src/extension');
 const linter = require('../src/linter');
+const boardMapEditor = require('../src/boardMapEditor');
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -197,8 +198,12 @@ test('grammar: JSON files parse cleanly and Kannada Unicode regexes enforce word
   assert.deepEqual(matchAll(modRe, 'ಸಾರ್ವ ಕ್ರಿಯೆ ಸ್ವಂತ ವಂಶ ಒಳಗೆ public private'), [
     'ಸಾರ್ವ', 'ಸ್ವಂತ', 'ವಂಶ', 'ಒಳಗೆ', 'public', 'private',
   ]);
-  assert.deepEqual(matchAll(typeRe, 'ಸಂಖ್ಯೆ ಪಠ್ಯ ದಶಾಂಶ'), ['ಸಂಖ್ಯೆ', 'ಪಠ್ಯ', 'ದಶಾಂಶ']);
-  assert.deepEqual(matchAll(builtinRe, 'ಮುದ್ರಿಸು(ವಿಧ(x))'), ['ಮುದ್ರಿಸು', 'ವಿಧ']);
+  assert.deepEqual(matchAll(typeRe, 'ಸಂಖ್ಯೆ ಪಠ್ಯ ದಶಾಂಶ u8 u32 f32 usize void array'), [
+    'ಸಂಖ್ಯೆ', 'ಪಠ್ಯ', 'ದಶಾಂಶ', 'u8', 'u32', 'f32', 'usize', 'void', 'array',
+  ]);
+  assert.deepEqual(matchAll(builtinRe, 'ಮುದ್ರಿಸು(ವಿಧ(x)) Pin Uart I2c Spi Pwm Adc Delay'), [
+    'ಮುದ್ರಿಸು', 'ವಿಧ', 'Pin', 'Uart', 'I2c', 'Spi', 'Pwm', 'Adc', 'Delay',
+  ]);
   assert.deepEqual(matchAll(boolRe, 'ಸರಿ ಸುಳ್ಳು ಶೂನ್ಯ'), ['ಸರಿ', 'ಸುಳ್ಳು', 'ಶೂನ್ಯ']);
 
   // Substrings inside larger Kannada identifiers must NOT match
@@ -362,6 +367,42 @@ test('commands: every contributed command in package.json is registered in both 
     assert.ok(desktopSrc.includes(`'${cmd}'`), `Desktop extension missing command registration: ${cmd}`);
     assert.ok(webSrc.includes(`'${cmd}'`), `Web extension missing command registration: ${cmd}`);
   }
+});
+
+// ---------------------------------------------------------------------------
+// 7. Embedded Board Map Schema, Pin Conflict Detection & Visual Editor HTML
+// ---------------------------------------------------------------------------
+
+test('embedded: schemas parse cleanly, detectPinConflicts catches duplicates, and HTML escapes untrusted text', () => {
+  for (const rel of ['schemas/board.map.schema.json', 'schemas/kirana.schema.json']) {
+    const schema = JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+    assert.ok(schema.$schema, `${rel} must declare $schema`);
+  }
+
+  const cleanMap = {
+    schema_version: 1,
+    name: 'stm32f4',
+    target: 'thumb-freestanding-eabi',
+    pins: { LED: { pin: 'PC13' }, BTN: { pin: 'PA0' } },
+    uarts: { CONSOLE: { tx_pin: 'PA9', rx_pin: 'PA10' } },
+  };
+  assert.deepEqual(boardMapEditor.detectPinConflicts(cleanMap), []);
+
+  const conflictMap = {
+    schema_version: 1,
+    name: 'bad_board<script>alert(1)</script>',
+    target: 'thumb-freestanding-eabi',
+    pins: { LED: { pin: 'PA5' } },
+    spis: { FLASH: { sck_pin: 'pa5', mosi_pin: 'PA7' } },
+  };
+  const conflicts = boardMapEditor.detectPinConflicts(conflictMap);
+  assert.equal(conflicts.length, 1);
+  assert.equal(conflicts[0].pin, 'PA5');
+  assert.deepEqual(conflicts[0].owners, ['Pin.LED', 'Spi.FLASH.sck']);
+
+  const html = boardMapEditor.renderBoardMapHtml('nonce123', conflictMap, null, conflicts);
+  assert.ok(html.includes("script-src 'nonce-nonce123'"));
+  assert.ok(!html.includes('<script>alert(1)</script>'), 'untrusted map name must be HTML/JSON escaped');
 });
 
 test('toolchain: Windows ZIP inspection and extraction via env vars works cleanly', { skip: process.platform !== 'win32' }, async () => {

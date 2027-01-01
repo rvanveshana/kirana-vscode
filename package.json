@@ -41,7 +41,11 @@
     "vscode": "^1.85.0"
   },
   "categories": ["Programming Languages", "Formatters", "Linters", "Snippets"],
-  "activationEvents": ["onLanguage:kirana", "onDebug:kirana"],
+  "activationEvents": [
+    "onLanguage:kirana",
+    "onDebug:kirana",
+    "onCustomEditor:kirana.boardMapEditor"
+  ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
@@ -136,6 +140,28 @@
         "path": "./snippets/kirana.json"
       }
     ],
+    "jsonValidation": [
+      {
+        "fileMatch": ["*.map.json", "board.map.json"],
+        "url": "./schemas/board.map.schema.json"
+      },
+      {
+        "fileMatch": ["kirana.json"],
+        "url": "./schemas/kirana.schema.json"
+      }
+    ],
+    "customEditors": [
+      {
+        "viewType": "kirana.boardMapEditor",
+        "displayName": "KiranaLang Visual Board Map Editor",
+        "selector": [
+          {
+            "filenamePattern": "*.map.json"
+          }
+        ],
+        "priority": "option"
+      }
+    ],
     "commands": [
       {
         "command": "kirana.runFile",
@@ -199,6 +225,26 @@
       {
         "command": "kirana.lintWorkspace",
         "title": "KiranaLang: Lint Workspace (KiranaLint)"
+      },
+      {
+        "command": "kirana.buildFile",
+        "title": "KiranaLang: Build Native Binary",
+        "icon": "$(package)"
+      },
+      {
+        "command": "kirana.buildEmbedded",
+        "title": "KiranaLang: Build Embedded Firmware (.bin / .hex / .elf / .a)",
+        "icon": "$(circuit-board)"
+      },
+      {
+        "command": "kirana.selectBoardMap",
+        "title": "KiranaLang: Select Embedded Board Map",
+        "icon": "$(chip)"
+      },
+      {
+        "command": "kirana.openBoardMapEditor",
+        "title": "KiranaLang: Open Visual Board Map Editor",
+        "icon": "$(circuit-board)"
       }
     ],
     "keybindings": [
