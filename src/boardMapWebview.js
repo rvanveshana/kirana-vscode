@@ -2,6 +2,26 @@
 
 const { computeChipLayout } = require('./boardMapValidator');
 
+/**
+ * Escapes HTML special characters (`&`, `<`, `>`, `"`, `'`) in untrusted text
+ * before interpolating into webview markup.
+ *
+ * Coerces `null` and `undefined` to an empty string so callers can safely pass
+ * optional metadata fields from `board.map.json` or `board.catalog.json`.
+ *
+ * @param {unknown} str - Raw value to escape for HTML text or attribute context.
+ * @returns {string} HTML-entity-escaped string.
+ *
+ * @example
+ * // Neutralizing malicious script tags inside a board name
+ * escapeHtml('board<script>alert(1)</script>');
+ * // => 'board&lt;script&gt;alert(1)&lt;/script&gt;'
+ *
+ * @example
+ * // Safely handling nullish and quoted values
+ * escapeHtml(null);           // => ''
+ * escapeHtml('Pin "LED" & 1'); // => 'Pin &quot;LED&quot; &amp; 1'
+ */
 function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -11,6 +31,36 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+/**
+ * Renders the complete self-contained HTML document for the Visual Pin-Mux &
+ * Board Map Custom Editor webview.
+ *
+ * Enforces a strict Content-Security-Policy (`default-src 'none'; style-src
+ * 'unsafe-inline'; script-src 'nonce-<nonce>'`) and escapes both HTML title
+ * text and `<` characters inside the serialized JSON bootstrap payload
+ * (`\u003c`) to prevent XSS from untrusted `*.map.json` files.
+ *
+ * When `catalogObj` is provided, renders the interactive 2-sided DIP or
+ * 4-sided QFN SVG chip pane alongside the tabbed inspector (`GPIO`, `Buses`,
+ * `PWM / ADC`, `Radio / RTOS`, `Build / Externs`, `Issues`). When `catalogObj`
+ * is `null`, collapses the chip pane and displays the non-blocking Link
+ * Catalog banner in full-width editing mode.
+ *
+ * @param {string} nonce - Per-panel random hex nonce matching the CSP `script-src` directive.
+ * @param {object | null | undefined} mapObj - Parsed `board.map.json` state.
+ * @param {object | null | undefined} catalogObj - Optional parsed `board.catalog.json` datasheet.
+ * @param {object | null | undefined} validation - Output of {@link validateBoardMap}.
+ * @returns {string} Complete HTML document string assigned to `webviewPanel.webview.html`.
+ *
+ * @example
+ * // Rendering with a linked STM32 catalog and live validation results
+ * const validation = validateBoardMap(mapObj, stm32Catalog);
+ * const html = renderBoardMapHtml(crypto.randomBytes(16).toString('hex'), mapObj, stm32Catalog, validation);
+ *
+ * @example
+ * // Rendering in catalog-free full-width mode
+ * const html = renderBoardMapHtml('nonce123', customMap, null, validateBoardMap(customMap, null));
+ */
 function renderBoardMapHtml(nonce, mapObj, catalogObj, validation) {
   const layout = catalogObj ? computeChipLayout(catalogObj) : null;
   const payload = JSON.stringify({

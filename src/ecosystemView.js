@@ -24,21 +24,60 @@ const LIB_CATALOG = [
   { name: 'kirana-embedded', desc: 'Embedded MCU SDK (Project Library)' },
 ];
 
+/**
+ * VS Code `TreeDataProvider` powering the **Kirana Ecosystem** Activity Bar
+ * view (`kirana.ecosystemView`).
+ *
+ * Displays three top-level sections:
+ * - **Tools & CLI**: global tools (`kiranapkg`, `kiranalint`, `kiranadoc`, `kiranareport`) with install/remove inline actions.
+ * - **Embedded SDK & Boards**: `kirana-embedded` status plus clickable board maps discovered from project `.kirana/deps/kirana-embedded/boards/` and global SDK installs.
+ * - **Project Libraries**: `dependencies` and `devDependencies` from `kirana.json`, official catalog libraries (`kiranaui`, `kiranadb`, `kiranaimg`, `kiranaonnx`, `kiranavec`, `kirana-embedded`), and a custom package prompt.
+ *
+ * @example
+ * const provider = new EcosystemTreeProvider(() => ({
+ *   root: getActiveProjectRoot(),
+ *   cliPath: activeToolchain?.cliPath || '',
+ * }));
+ * vscode.window.registerTreeDataProvider('kirana.ecosystemView', provider);
+ */
 class EcosystemTreeProvider {
+  /**
+   * Creates a new Ecosystem sidebar tree provider.
+   *
+   * @param {() => { root: string | null, cliPath: string }} getContextFn - Callback returning the active project root and cached `kirana` CLI path.
+   */
   constructor(getContextFn) {
     this._getContext = getContextFn;
     this._onDidChangeTreeData = new vscode.EventEmitter();
     this.onDidChangeTreeData = this._onDidChangeTreeData.event;
   }
 
+  /**
+   * Triggers a full refresh of the Ecosystem tree view.
+   *
+   * @returns {void}
+   */
   refresh() {
     this._onDidChangeTreeData.fire();
   }
 
+  /**
+   * Returns the VS Code `TreeItem` representation for a node.
+   *
+   * @param {import('vscode').TreeItem} element - Tree element produced by {@link getChildren}.
+   * @returns {import('vscode').TreeItem} The item as-is.
+   */
   getTreeItem(element) {
     return element;
   }
 
+  /**
+   * Resolves top-level sections (when `element` is falsy) or child items for
+   * `'tools'`, `'embedded'`, and `'project'` sections.
+   *
+   * @param {import('vscode').TreeItem & { sectionId?: string }} [element] - Parent section node, or `undefined` for root.
+   * @returns {Promise<import('vscode').TreeItem[]>} Child tree items for the requested level.
+   */
   async getChildren(element) {
     const ctx = this._getContext();
     const projectRoot = ctx.root || '';
@@ -162,6 +201,35 @@ class EcosystemTreeProvider {
   }
 }
 
+/**
+ * Registers the Kirana Ecosystem Activity Bar sidebar and its `kpkg`-backed
+ * commands (`kirana.refreshEcosystem`, `kirana.addPackage`, `kirana.removePackage`,
+ * `kirana.syncPackages`, `kirana.buildDocs`, and `kirana.generateReport`).
+ *
+ * Project-scoped mutations (`add`, `remove`, `sync` for non-global scopes)
+ * require a trusted workspace; global tool installations remain available.
+ * Automatically bootstraps `kpkg` via {@link installKpkgBinary} when invoked
+ * for the first time, and offers one-click installation when `kiranadoc` or
+ * `kiranareport` is missing.
+ *
+ * @param {import('vscode').ExtensionContext} context - Extension lifecycle context.
+ * @param {{
+ *   getProjectRoot: () => string | null,
+ *   getCliPath: () => Promise<string>,
+ *   getCachedCliPath?: () => string,
+ *   outputChannel?: import('vscode').OutputChannel
+ * }} deps - Dependency callbacks from the Desktop extension entrypoint.
+ * @returns {EcosystemTreeProvider} Registered tree provider instance (usable for manifest watcher refreshes).
+ *
+ * @example
+ * const ecosystemProvider = registerEcosystemView(context, {
+ *   getProjectRoot: getActiveProjectRoot,
+ *   getCliPath,
+ *   getCachedCliPath: () => activeToolchain?.cliPath || '',
+ *   outputChannel,
+ * });
+ * manifestWatcher.onDidChange(() => ecosystemProvider.refresh());
+ */
 function registerEcosystemView(context, deps) {
   const { getProjectRoot, getCliPath, outputChannel } = deps;
   const provider = new EcosystemTreeProvider(() => ({

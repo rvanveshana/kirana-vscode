@@ -26,14 +26,56 @@ function kiranaHomeDir() {
   return path.join(os.homedir(), '.local', 'kirana');
 }
 
+/**
+ * Returns the directory containing managed per-version KiranaLang toolchain
+ * installations (`%LOCALAPPDATA%\kirana\versions` on Windows,
+ * `~/.local/kirana/versions` on Linux/macOS).
+ *
+ * @returns {string} Absolute path to the managed versions directory.
+ *
+ * @example
+ * const dir = versionsDir();
+ * // Windows => 'C:\\Users\\Dev\\AppData\\Local\\kirana\\versions'
+ * // Linux   => '/home/dev/.local/kirana/versions'
+ */
 function versionsDir() {
   return path.join(kiranaHomeDir(), 'versions');
 }
 
+/**
+ * Returns the default global KiranaLang binary installation directory
+ * (`%LOCALAPPDATA%\kirana` on Windows, `~/.local/kirana` on Linux/macOS).
+ *
+ * @returns {string} Absolute path to the global toolchain directory.
+ *
+ * @example
+ * const globalDir = defaultBinDir();
+ */
 function defaultBinDir() {
   return kiranaHomeDir();
 }
 
+/**
+ * Validates that a KiranaLang release version string matches strict semantic
+ * version syntax (`v?MAJOR.MINOR(.PATCH)?(-PRERELEASE)?`) and contains no path
+ * traversal, directory separators, or NUL bytes.
+ *
+ * Used as a security gate before constructing GitHub download URLs or resolving
+ * target subdirectories inside {@link versionsDir}.
+ *
+ * @param {unknown} ver - Candidate version tag (e.g. `'v0.7.0'`, `'0.6.1'`, `'1.0.0-rc.1'`).
+ * @returns {boolean} `true` if `ver` is a safe, valid version tag.
+ *
+ * @example
+ * isValidVersionTag('v0.7.0');       // => true
+ * isValidVersionTag('1.2.3-rc.1');   // => true
+ *
+ * @example
+ * // Rejects path traversal, shell metacharacters, and non-semver tags
+ * isValidVersionTag('../../evil');   // => false
+ * isValidVersionTag('v1.0.0;calc');  // => false
+ * isValidVersionTag('latest');       // => false
+ */
 function isValidVersionTag(ver) {
   const s = String(ver || '').trim();
   if (!s || s.length > 64) return false;
@@ -41,12 +83,43 @@ function isValidVersionTag(ver) {
   return VERSION_TAG_RE.test(s);
 }
 
+/**
+ * Normalizes a valid KiranaLang version string to always include a leading `'v'`.
+ *
+ * Returns `''` if {@link isValidVersionTag} rejects the input.
+ *
+ * @param {unknown} ver - Candidate version tag.
+ * @returns {string} Normalized tag (e.g. `'v0.7.0'`) or `''` if invalid.
+ *
+ * @example
+ * normalizeTag('0.7.0');     // => 'v0.7.0'
+ * normalizeTag('v0.7.0');    // => 'v0.7.0'
+ * normalizeTag('../bad');    // => ''
+ */
 function normalizeTag(ver) {
   const s = String(ver || '').trim();
   if (!isValidVersionTag(s)) return '';
   return s.startsWith('v') ? s : `v${s}`;
 }
 
+/**
+ * Resolves the installation directory for a release tag and verifies that the
+ * resulting path is a direct child strictly confined inside `baseDir`.
+ *
+ * @param {string} tag - Release tag to resolve (with or without leading `'v'`).
+ * @param {string} [baseDir=versionsDir()] - Base versions directory.
+ * @returns {string} Normalized absolute path `<baseDir>/<normTag>`.
+ * @throws {Error} When `tag` fails {@link isValidVersionTag} or attempts to escape `baseDir`.
+ *
+ * @example
+ * resolveVersionDir('0.7.0', '/home/dev/.local/kirana/versions');
+ * // => '/home/dev/.local/kirana/versions/v0.7.0'
+ *
+ * @example
+ * // Traversal attempts throw immediately
+ * resolveVersionDir('../../etc', '/home/dev/.local/kirana/versions');
+ * // throws Error: Invalid KiranaLang version tag
+ */
 function resolveVersionDir(tag, baseDir = versionsDir()) {
   const normTag = normalizeTag(tag);
   if (!normTag) {
@@ -109,12 +182,52 @@ function readProjectConfig(projectRoot) {
   }
 }
 
+/**
+ * Derives the companion `kirana-lsp` executable path for a given `kirana` CLI
+ * binary path.
+ *
+ * If `cliPath` is a bare default command (`'kirana'` / `'kirana.exe'`), returns
+ * `'kirana-lsp'` (or `'kirana-lsp.exe'` on Windows). Otherwise checks for a
+ * sibling `kirana-lsp` binary in `path.dirname(cliPath)` and falls back to the
+ * bare `PATH` name if absent.
+ *
+ * @param {string} cliPath - Path or command name of the `kirana` CLI executable.
+ * @returns {string} Sibling `kirana-lsp` absolute path when present, otherwise bare `kirana-lsp` name.
+ *
+ * @example
+ * candidateLspForCli('kirana');
+ * // => 'kirana-lsp' (or 'kirana-lsp.exe' on win32)
+ *
+ * @example
+ * // Resolves sibling LSP binary next to a managed or local build
+ * candidateLspForCli('/home/dev/.local/kirana/versions/v0.7.0/kirana');
+ * // => '/home/dev/.local/kirana/versions/v0.7.0/kirana-lsp' (if file exists)
+ */
 function candidateLspForCli(cliPath) {
   if (isDefaultCliName(cliPath)) return `kirana-lsp${EXE_EXT}`;
   const sibling = path.join(path.dirname(cliPath), `kirana-lsp${EXE_EXT}`);
   return fs.existsSync(sibling) ? sibling : `kirana-lsp${EXE_EXT}`;
 }
 
+/**
+ * Lists all locally installed KiranaLang toolchains from the managed
+ * `versions/` cache (newest tag first) and the global installation directory.
+ *
+ * Deduplicates by resolved absolute CLI path and omits directories whose
+ * `kirana` executable does not exist.
+ *
+ * @param {string} [baseVersionsDir=versionsDir()] - Managed versions directory to scan.
+ * @param {string} [baseGlobalDir=defaultBinDir()] - Global binary directory to check.
+ * @returns {Array<{ label: string, cliPath: string, lspPath: string, source: 'managed' | 'global' }>}
+ *   Installed toolchain entries ready for the Quick Pick version switcher.
+ *
+ * @example
+ * const installed = listInstalledVersions();
+ * // => [
+ * //   { label: 'v0.7.0', cliPath: '.../versions/v0.7.0/kirana', lspPath: '...', source: 'managed' },
+ * //   { label: 'global (~/.local/kirana)', cliPath: '.../kirana', lspPath: '...', source: 'global' }
+ * // ]
+ */
 function listInstalledVersions(baseVersionsDir = versionsDir(), baseGlobalDir = defaultBinDir()) {
   const results = [];
   const seen = new Set();
@@ -158,6 +271,54 @@ function getScopedConfiguration(folderUri) {
 // Resolve active KiranaLang toolchain for a project.
 // In untrusted workspaces, kirana.json pins, workspace-scoped cliPath/lspPath,
 // and repo-local zig-out/bin binaries are strictly ignored.
+/**
+ * Resolves the active `kirana` CLI and `kirana-lsp` toolchain for a project
+ * while strictly enforcing VS Code Workspace Trust boundaries.
+ *
+ * Candidate precedence in **Trusted Workspaces**:
+ * 1. Explicit workspace/folder `kirana.cliPath` outside `versionsDir` (custom local build).
+ * 2. Project-pinned `kiranaVersion` in `<projectRoot>/kirana.json` (validated tag under `versionsDir`).
+ * 3. Configured `kirana.cliPath` (global or managed workspace path).
+ * 4. System `PATH` (`kirana`).
+ * 5. Default LocalData install (`%LOCALAPPDATA%\kirana` or `~/.local/kirana`).
+ * 6. Repo-local build (`<projectRoot>/zig-out/bin/kirana`).
+ *
+ * In **Untrusted Workspaces (Restricted Mode)**, steps 1, 2, workspace-scoped
+ * settings, and step 6 are disabled so opening an unknown repo cannot execute
+ * repository-controlled binaries. Each candidate is verified by running
+ * `--version`.
+ *
+ * @param {string | null | undefined} projectRoot - Active project root directory (containing optional `kirana.json`).
+ * @param {{
+ *   vscode?: object,
+ *   isTrusted?: boolean,
+ *   probeBinaryVersion?: (binPath: string) => Promise<string | null>,
+ *   versionsDir?: string,
+ *   defaultBinDir?: string,
+ *   folderUri?: import('vscode').Uri | null,
+ *   config?: object
+ * }} [options={}] - Optional overrides (used by tests and multi-root folder resolution).
+ * @returns {Promise<{
+ *   installed: boolean,
+ *   version: string | null,
+ *   cliPath: string,
+ *   lspPath: string,
+ *   source: string,
+ *   pinnedTag?: string | null
+ * }>} Resolved toolchain descriptor.
+ *
+ * @example
+ * // Standard resolution for a trusted workspace folder
+ * const tc = await resolveToolchain('/workspace/my-app', { folderUri: folder.uri });
+ * if (tc.installed) {
+ *   console.log(`Using KiranaLang ${tc.version} from ${tc.source}`);
+ * }
+ *
+ * @example
+ * // Untrusted workspace ignores kirana.json pins and workspace-local binaries
+ * const tc = await resolveToolchain('/untrusted/repo', { isTrusted: false });
+ * // tc.pinnedTag === null
+ */
 async function resolveToolchain(projectRoot, options = {}) {
   const vs = options.vscode || vscode;
   const isTrusted = options.isTrusted !== undefined
@@ -294,6 +455,24 @@ function platformAssetName() {
   return null;
 }
 
+/**
+ * Parses `rawUrl` and asserts that it uses the `https:` scheme.
+ *
+ * Called on initial requests and on every HTTP redirect hop to prevent protocol
+ * downgrade attacks (`http://`, `file://`, etc.) during release downloads.
+ *
+ * @param {string} rawUrl - Candidate URL string.
+ * @returns {URL} Parsed `URL` instance guaranteed to have `protocol === 'https:'`.
+ * @throws {Error} When `rawUrl` is malformed or uses a non-HTTPS protocol.
+ *
+ * @example
+ * assertHttpsUrl('https://github.com/rvanveshana/kiranalang');
+ * // => URL { protocol: 'https:', ... }
+ *
+ * @example
+ * assertHttpsUrl('http://example.com/kirana.zip');
+ * // throws Error: Refusing non-HTTPS URL: http:
+ */
 function assertHttpsUrl(rawUrl) {
   let parsed;
   try {
@@ -406,6 +585,16 @@ function downloadFile(url, destPath, redirectsLeft = MAX_REDIRECTS) {
   });
 }
 
+/**
+ * Streams a file from disk and computes its lowercase hexadecimal SHA-256 digest.
+ *
+ * @param {string} filePath - Path to the file to hash.
+ * @returns {Promise<string>} 64-character lowercase hex SHA-256 digest.
+ *
+ * @example
+ * const digest = await computeFileSha256('/tmp/kirana-linux-x86_64.tar.gz');
+ * // => 'e3b0c44298fc1c149afbf4c8996fb924...'
+ */
 function computeFileSha256(filePath) {
   return new Promise((resolve, reject) => {
     const hash = crypto.createHash('sha256');
@@ -416,6 +605,24 @@ function computeFileSha256(filePath) {
   });
 }
 
+/**
+ * Looks up the expected lowercase SHA-256 hex digest for `assetName` inside a
+ * standard `SHA256SUMS` manifest (supporting optional `*` binary markers and
+ * `./` prefixes, while ignoring blank lines and `#` comments).
+ *
+ * @param {string | null | undefined} text - Full contents of a `SHA256SUMS` file.
+ * @param {string | null | undefined} assetName - Release archive filename to match.
+ * @returns {string | null} 64-char lowercase hex hash, or `null` if not listed.
+ *
+ * @example
+ * const sums = '0123...cdef *./kirana-linux-x86_64.tar.gz\n';
+ * parseSha256Sums(sums, 'kirana-linux-x86_64.tar.gz');
+ * // => '0123...cdef'
+ *
+ * @example
+ * parseSha256Sums('# empty manifest', 'kirana-windows-x86_64.zip');
+ * // => null
+ */
 function parseSha256Sums(text, assetName) {
   if (!text || !assetName) return null;
   const target = String(assetName).trim();
@@ -433,6 +640,24 @@ function parseSha256Sums(text, assetName) {
   return null;
 }
 
+/**
+ * Audits archive entry paths before extraction and throws on any Zip-Slip
+ * traversal (`..`), absolute POSIX/Windows path, drive-letter prefix, or NUL
+ * byte.
+ *
+ * @param {string[]} entries - Raw entry paths listed inside a `.zip` or `.tar.gz` archive.
+ * @returns {void}
+ * @throws {Error} On the first unsafe archive entry path detected.
+ *
+ * @example
+ * // Safe archive entries pass silently
+ * validateArchiveEntryPaths(['kirana', 'kirana-lsp', 'stdlib/time.krn']);
+ *
+ * @example
+ * // Traversal or absolute paths throw immediately
+ * validateArchiveEntryPaths(['sub/../../evil.exe']);
+ * // throws Error: Archive contains path traversal entry
+ */
 function validateArchiveEntryPaths(entries) {
   for (const rawEntry of entries) {
     const entry = String(rawEntry || '');
@@ -453,6 +678,19 @@ function validateArchiveEntryPaths(entries) {
   }
 }
 
+/**
+ * Recursively walks an extracted staging directory and verifies that every
+ * entry is a regular file or directory strictly contained within `rootDir`,
+ * rejecting any symbolic link (`lstatSync().isSymbolicLink()`).
+ *
+ * @param {string} rootDir - Staging directory populated by archive extraction.
+ * @returns {void}
+ * @throws {Error} When a symbolic link or out-of-root path is encountered.
+ *
+ * @example
+ * await inspectAndExtractZip(archivePath, stagingDir);
+ * assertNoSymlinksAndContained(stagingDir);
+ */
 function assertNoSymlinksAndContained(rootDir) {
   const resolvedRoot = path.resolve(rootDir);
   const walk = (dir) => {
@@ -473,6 +711,24 @@ function assertNoSymlinksAndContained(rootDir) {
   walk(resolvedRoot);
 }
 
+/**
+ * Inspects a Windows `.zip` release archive via .NET `ZipFile` before
+ * extracting it into `stagingDir`, blocking symbolic links and unsafe entry
+ * paths.
+ *
+ * Passes file paths exclusively through environment variables (`KIRANA_ZIP_SRC`,
+ * `KIRANA_ZIP_DST`) rather than PowerShell string interpolation so quotes or
+ * special characters in paths cannot inject shell commands.
+ *
+ * @param {string} archivePath - Absolute path to the downloaded `.zip` archive.
+ * @param {string} stagingDir - Isolated empty directory to extract into.
+ * @returns {Promise<void>}
+ * @throws {Error} When the archive contains symlinks, traversal paths, or extraction fails.
+ *
+ * @example
+ * await inspectAndExtractZip('/tmp/kirana-windows-x86_64.zip', '/tmp/stage');
+ * assertNoSymlinksAndContained('/tmp/stage');
+ */
 async function inspectAndExtractZip(archivePath, stagingDir) {
   // Inspect entries using .NET ZipFile via environment variable (zero string interpolation)
   const inspectScript = [
@@ -570,6 +826,20 @@ async function verifyOptionalChecksum(normTag, assetName, archivePath, outputCha
   return { verified: true, sha256: actual };
 }
 
+/**
+ * Fetches the latest non-draft GitHub releases for `rvanveshana/kiranalang`
+ * (up to 15) whose `tag_name` passes {@link isValidVersionTag}.
+ *
+ * Enforces HTTPS-only requests with a 30-second timeout and max 5 redirects.
+ *
+ * @returns {Promise<Array<{ tag: string, name: string, prerelease: boolean, assets: object[] }>>}
+ *   Validated release descriptors ordered as returned by the GitHub API (latest first).
+ * @throws {Error} On network, HTTP status, timeout, or redirect errors.
+ *
+ * @example
+ * const releases = await fetchReleases();
+ * const latestTag = releases[0]?.tag; // e.g. 'v0.7.0'
+ */
 async function fetchReleases() {
   const list = await fetchJson(`https://api.github.com/repos/${REPO}/releases?per_page=15`);
   if (!Array.isArray(list)) return [];
@@ -583,6 +853,33 @@ async function fetchReleases() {
     }));
 }
 
+/**
+ * Downloads, verifies, safely extracts, and installs a specific KiranaLang
+ * release into `<versionsDir>/<tag>` (and optionally copies it to the global
+ * LocalData directory).
+ *
+ * Security pipeline:
+ * 1. Validates `tag` via {@link normalizeTag} and confines destination via {@link resolveVersionDir}.
+ * 2. Downloads the platform asset over HTTPS (max 5 redirects, 30s timeout).
+ * 3. Verifies SHA-256 against the release's `SHA256SUMS` asset when published.
+ * 4. Audits archive entries for path traversal and symlinks before extracting into an isolated staging folder.
+ * 5. Copies staged files into `<versionsDir>/<tag>` (setting `0o755` on POSIX) and cleans up temp files in `finally`.
+ *
+ * @param {string} tag - Release tag to install (e.g. `'v0.7.0'` or `'0.7.0'`).
+ * @param {boolean} [alsoSetGlobal=false] - When `true`, also copies binaries into {@link defaultBinDir}.
+ * @param {import('vscode').OutputChannel | null} [outputChannel=null] - Optional output channel for checksum logs.
+ * @returns {Promise<{ tag: string, cliPath: string, lspPath: string }>} Installed toolchain paths.
+ * @throws {Error} On unsupported platform, invalid tag, network/checksum failure, unsafe archive, or missing binary.
+ *
+ * @example
+ * // Install a specific release into the per-project version cache
+ * const res = await installReleaseVersion('v0.7.0', false, outputChannel);
+ * // => { tag: 'v0.7.0', cliPath: '.../versions/v0.7.0/kirana', lspPath: '...' }
+ *
+ * @example
+ * // Install and also update the global default toolchain
+ * const res = await installReleaseVersion('v0.7.0', true, outputChannel);
+ */
 async function installReleaseVersion(tag, alsoSetGlobal = false, outputChannel = null) {
   const assetSpec = platformAssetName();
   if (!assetSpec) {
@@ -670,6 +967,34 @@ async function installReleaseVersion(tag, alsoSetGlobal = false, outputChannel =
   return runInstall(null);
 }
 
+/**
+ * Persists the selected `kirana` / `kirana-lsp` paths to VS Code settings and
+ * optionally updates or clears `kiranaVersion` in the project's `kirana.json`.
+ *
+ * Scopes VS Code settings to `WorkspaceFolder` (or `Workspace`) when trusted,
+ * falling back to `Global` when untrusted or when no workspace folder is open.
+ * Only modifies `kirana.json` when the workspace is trusted and the manifest
+ * already exists.
+ *
+ * @param {string | null | undefined} projectRoot - Project root directory containing optional `kirana.json`.
+ * @param {string | null} tag - Managed release tag to pin in `kirana.json`, or `null` when selecting a custom binary.
+ * @param {string} cliPath - Selected `kirana` executable path.
+ * @param {string} lspPath - Companion `kirana-lsp` executable path.
+ * @param {{ folderUri?: import('vscode').Uri | null, clearPinnedVersion?: boolean }} [options={}]
+ *   Optional workspace folder URI and flag to remove an existing `kiranaVersion` pin when switching to a local binary.
+ * @returns {Promise<void>}
+ *
+ * @example
+ * // Pin a managed release version for the current workspace folder
+ * await pinProjectVersion(root, 'v0.7.0', installed.cliPath, installed.lspPath, { folderUri: folder?.uri });
+ *
+ * @example
+ * // Switch to a custom local build and clear any conflicting kirana.json pin
+ * await pinProjectVersion(root, null, '/dev/ravi/zig-out/bin/kirana', '/dev/ravi/zig-out/bin/kirana-lsp', {
+ *   folderUri: folder?.uri,
+ *   clearPinnedVersion: true,
+ * });
+ */
 async function pinProjectVersion(projectRoot, tag, cliPath, lspPath, options = {}) {
   const { folderUri = null, clearPinnedVersion = false } = options;
   const isTrusted = Boolean(vscode?.workspace?.isTrusted);

@@ -30,6 +30,33 @@ let activeToolchain = null;
 let selectedBoardMap = null;
 const toolchainCache = new Map();
 
+/**
+ * Detects the KiranaLang source language profile (`en`, `kn`, or `knu`) from
+ * the leading lines of a `.krn` file.
+ *
+ * Strips a leading UTF-8 BOM (`\uFEFF`) if present on line 0 and skips a Unix
+ * `#!` shebang on line 0 so the pragma on line 1 is inspected instead. Matching
+ * is case-insensitive against `# kirana: language=<en|kn|knu>`. Returns `'en'`
+ * when no valid pragma is found or when `lines` is empty/non-array.
+ *
+ * @param {string[]} lines - Leading source lines (typically lines 0 and 1).
+ * @returns {'en' | 'kn' | 'knu'} Normalized lowercase language profile code.
+ *
+ * @example
+ * // Standard English or Kannada Unicode pragma on line 0
+ * detectProfileFromLines(['# kirana: language=knu', 'ಕ್ರಿಯೆ ಮುಖ್ಯ():']);
+ * // => 'knu'
+ *
+ * @example
+ * // Shebang on line 0 with UTF-8 BOM and Kanglish pragma on line 1
+ * detectProfileFromLines(['\uFEFF#!/usr/bin/env kirana', '# kirana: language=kn']);
+ * // => 'kn'
+ *
+ * @example
+ * // Missing pragma or empty input defaults to English
+ * detectProfileFromLines(['print("hello")']);
+ * // => 'en'
+ */
 function detectProfileFromLines(lines) {
   if (!Array.isArray(lines) || lines.length === 0) return 'en';
   const rawFirst = String(lines[0] || '');
@@ -39,6 +66,26 @@ function detectProfileFromLines(lines) {
   return m ? m[1].toLowerCase() : 'en';
 }
 
+/**
+ * Detects the active KiranaLang language profile from a VS Code `TextDocument`.
+ *
+ * Reads only the first two lines of the document and delegates to
+ * {@link detectProfileFromLines}, avoiding full-document allocation during
+ * status bar updates and document edit events.
+ *
+ * @param {import('vscode').TextDocument | null | undefined} document - Open `.krn` document.
+ * @returns {'en' | 'kn' | 'knu'} Active language profile (`'en'` when document is null or empty).
+ *
+ * @example
+ * // Inspecting the active editor's document
+ * const profile = detectProfile(vscode.window.activeTextEditor?.document);
+ * // => 'en' | 'kn' | 'knu'
+ *
+ * @example
+ * // Safely handling a null/empty document
+ * detectProfile(null);
+ * // => 'en'
+ */
 function detectProfile(document) {
   if (!document || document.lineCount === 0) return 'en';
   const lines = [document.lineAt(0).text];
@@ -46,6 +93,35 @@ function detectProfile(document) {
   return detectProfileFromLines(lines);
 }
 
+/**
+ * Computes the minimal text edit operation needed to switch a `.krn` file's
+ * language pragma without disturbing a leading UTF-8 BOM or `#!` shebang line.
+ *
+ * Pure helper separated from the VS Code editor API for deterministic unit
+ * testing. Returns either a full-line replacement (`replaceLine`) when a
+ * `# kirana: language=...` pragma already exists, or a positional insertion
+ * (`insertAt`) immediately after any BOM or shebang line.
+ *
+ * @param {string[]} lines - Leading lines of the file (at least line 0, and line 1 if present).
+ * @param {'en' | 'kn' | 'knu'} profile - Target language profile to write.
+ * @returns {{ action: 'replaceLine', line: number, text: string } | { action: 'insertAt', line: number, col: number, text: string }}
+ *   Planned edit instruction ready to apply via `TextEditorEdit`.
+ *
+ * @example
+ * // Replacing an existing pragma while preserving a UTF-8 BOM
+ * planProfileSwitch(['\uFEFF# kirana: language=en', 'x = 1'], 'knu');
+ * // => { action: 'replaceLine', line: 0, text: '\uFEFF# kirana: language=knu' }
+ *
+ * @example
+ * // Inserting a pragma below a shebang line when none exists yet
+ * planProfileSwitch(['#!/usr/bin/env kirana', 'print("hi")'], 'kn');
+ * // => { action: 'insertAt', line: 1, col: 0, text: '# kirana: language=kn\n' }
+ *
+ * @example
+ * // Single-line file containing only a shebang (appends a newline + pragma)
+ * planProfileSwitch(['#!/usr/bin/env kirana'], 'knu');
+ * // => { action: 'insertAt', line: 0, col: 21, text: '\n# kirana: language=knu' }
+ */
 function planProfileSwitch(lines, profile) {
   const header = `# kirana: language=${profile}`;
   const rawFirst = lines.length > 0 ? String(lines[0] || '') : '';
@@ -257,20 +333,57 @@ async function formatDocumentWithCli(document) {
   });
 }
 
+/**
+ * Provides inline Run, Debug, Format, and conditional Run Tests CodeLens
+ * actions at line 0 of open `.krn` documents.
+ *
+ * Controlled by the `kirana.enableCodeLens` setting; fires
+ * `onDidChangeCodeLenses` when configuration changes so VS Code refreshes the
+ * editor header immediately.
+ *
+ * @example
+ * const provider = new KiranaCodeLensProvider();
+ * vscode.languages.registerCodeLensProvider({ language: 'kirana' }, provider);
+ * // Later, after `kirana.enableCodeLens` changes:
+ * provider.refresh();
+ */
 class KiranaCodeLensProvider {
+  /**
+   * Initializes the CodeLens change emitter.
+   */
   constructor() {
     this._onDidChangeCodeLenses = new vscode.EventEmitter();
     this.onDidChangeCodeLenses = this._onDidChangeCodeLenses.event;
   }
 
+  /**
+   * Notifies VS Code to re-query CodeLenses for visible `.krn` editors.
+   *
+   * @returns {void}
+   */
   refresh() {
     this._onDidChangeCodeLenses.fire();
   }
 
+  /**
+   * Releases the underlying VS Code `EventEmitter`.
+   *
+   * @returns {void}
+   */
   dispose() {
     this._onDidChangeCodeLenses.dispose();
   }
 
+  /**
+   * Computes CodeLens items anchored to `(0, 0)` of `document`.
+   *
+   * Always includes Run, Debug, and Format when `kirana.enableCodeLens` is
+   * enabled, and appends a `Run Tests` lens when the document references
+   * `TestSuite` or `kirana.testing`, or has a filename starting with `test_`.
+   *
+   * @param {import('vscode').TextDocument} document - Target KiranaLang document.
+   * @returns {import('vscode').CodeLens[]} CodeLens entries (empty if disabled).
+   */
   provideCodeLenses(document) {
     if (!vscode.workspace.getConfiguration('kirana').get('enableCodeLens', true)) {
       return [];
@@ -618,6 +731,26 @@ async function openBoardMapEditorCommand() {
   await vscode.commands.executeCommand('vscode.openWith', targetUri, 'kirana.boardMapEditor');
 }
 
+/**
+ * Activates the Desktop KiranaLang VS Code extension.
+ *
+ * Sets up the `KiranaLang` output channel, status bar indicators (language
+ * profile, toolchain version, quick run), `kirana.json` file watcher, CodeLens
+ * and `kirana fmt` formatting providers, all Desktop Command Palette commands,
+ * `kirana-lsp` LanguageClient, DAP debugger, live KiranaLint diagnostics, the
+ * Visual Pin-Mux Board Map custom editor, and the Ecosystem sidebar view.
+ *
+ * Enforces VS Code Workspace Trust: when trust is granted mid-session, clears
+ * the toolchain cache, re-resolves binaries, and restarts `kirana-lsp`.
+ *
+ * @param {import('vscode').ExtensionContext} context - Extension lifecycle context.
+ * @returns {void}
+ *
+ * @example
+ * // Invoked automatically by VS Code on activationEvents (onLanguage:kirana,
+ * // onDebug:kirana, onCustomEditor:kirana.boardMapEditor)
+ * activate(context);
+ */
 function activate(context) {
   outputChannel = vscode.window.createOutputChannel('KiranaLang');
   context.subscriptions.push(outputChannel);
@@ -757,6 +890,17 @@ function activate(context) {
   );
 }
 
+/**
+ * Deactivates the Desktop KiranaLang extension, clearing the per-root toolchain
+ * cache and gracefully stopping the active `kirana-lsp` LanguageClient if running.
+ *
+ * @returns {Promise<void> | undefined} Promise resolving once `kirana-lsp` stops,
+ *   or `undefined` if no client was active.
+ *
+ * @example
+ * // Invoked by VS Code when the extension host shuts down or reloads
+ * await deactivate();
+ */
 function deactivate() {
   toolchainCache.clear();
   if (!client) return undefined;
