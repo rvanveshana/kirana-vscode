@@ -360,6 +360,7 @@ test('commands: every contributed command in package.json is registered in both 
     fs.readFileSync(path.join(ROOT, 'src/extension.js'), 'utf8'),
     fs.readFileSync(path.join(ROOT, 'src/debugger.js'), 'utf8'),
     fs.readFileSync(path.join(ROOT, 'src/linter.js'), 'utf8'),
+    fs.readFileSync(path.join(ROOT, 'src/ecosystemView.js'), 'utf8'),
   ].join('\n');
   const webSrc = fs.readFileSync(path.join(ROOT, 'src/webExtension.js'), 'utf8');
 

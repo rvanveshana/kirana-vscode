@@ -1,5 +1,6 @@
 const { execFile } = require('child_process');
 const path = require('path');
+const { resolveManagedToolBinary } = require('./kpkgBridge');
 
 let vscode = null;
 try {
@@ -52,6 +53,8 @@ function resolveLinterBin() {
     configured = String(cfg.inspect('lint.executablePath')?.globalValue || '').trim();
   }
   if (configured) return configured;
+  const managed = resolveManagedToolBinary('kiranalint');
+  if (managed) return managed;
   return process.platform === 'win32' ? 'kiranalint.exe' : 'kiranalint';
 }
 
