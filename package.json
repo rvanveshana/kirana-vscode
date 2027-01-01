@@ -2,7 +2,7 @@
   "name": "kiranalang",
   "displayName": "KiranaLang (English, Kannada & Kanglish)",
   "description": "Official KiranaLang IDE support for Desktop VS Code and VS Code for the Web: trilingual English, Kanglish (kn) & Kannada Unicode (knu) syntax highlighting, multi-file LSP intelligence, native DAP debugger with inline values, formatter, live KiranaLint diagnostics, CodeLens runner, and WebAssembly browser execution.",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "publisher": "rvanveshana",
   "author": {
     "name": "Ravikirana Byadarahalli",
