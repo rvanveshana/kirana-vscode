@@ -362,6 +362,10 @@ function activate(context) {
     vscode.commands.registerCommand('kirana.updateToolchain', desktopOnlyNotice('Updating the KiranaLang toolchain')),
     vscode.commands.registerCommand('kirana.lintFile', desktopOnlyNotice('KiranaLint static analysis')),
     vscode.commands.registerCommand('kirana.lintWorkspace', desktopOnlyNotice('KiranaLint workspace analysis')),
+    vscode.commands.registerCommand('kirana.buildFile', desktopOnlyNotice('Native AOT builds (kirana build)')),
+    vscode.commands.registerCommand('kirana.buildEmbedded', desktopOnlyNotice('Embedded firmware builds (kirana build --embedded)')),
+    vscode.commands.registerCommand('kirana.selectBoardMap', desktopOnlyNotice('Embedded board map selection')),
+    vscode.commands.registerCommand('kirana.openBoardMapEditor', desktopOnlyNotice('Visual Board Map Editor')),
     vscode.commands.registerCommand('kirana.restartLsp', () => {
       wasmExports = null;
       wasmMemory = null;

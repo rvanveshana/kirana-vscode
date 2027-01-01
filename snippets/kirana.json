@@ -46,6 +46,39 @@
     ],
     "description": "Create a KiranaLang HTTP JSON handler"
   },
+  "Embedded Firmware Entry": {
+    "prefix": "emb-main",
+    "body": [
+      "# kirana: language=en",
+      "## Bare-metal KiranaLang firmware (--embedded).",
+      "",
+      "led = Pin(\"${1:LED}\")",
+      "uart = Uart(\"${2:CONSOLE}\")",
+      "led.output()",
+      "uart.write_str(\"${3:Kirana Embedded Ready}\\r\\n\")",
+      "",
+      "while true:",
+      "    led.toggle()",
+      "    Delay.ms(${4:250})"
+    ],
+    "description": "Scaffold a bare-metal --embedded firmware superloop"
+  },
+  "Embedded I2C Sensor Function": {
+    "prefix": "emb-i2c",
+    "body": [
+      "def ${1:read_sensor}(addr: u8, reg: u8) -> u8:",
+      "    bus = I2c(\"${2:SENSOR_BUS}\")",
+      "    return bus.read_reg(addr, reg)"
+    ],
+    "description": "Embedded I2C register read helper"
+  },
+  "Embedded Fixed Stack Array": {
+    "prefix": "emb-buf",
+    "body": [
+      "${1:ring}: array[${2:u8}, ${3:8}] = [${4:0, 0, 0, 0, 0, 0, 0, 0}]"
+    ],
+    "description": "Declare a zero-heap stack-allocated fixed array"
+  },
   "Kanglish Function": {
     "prefix": "kriya",
     "body": [
