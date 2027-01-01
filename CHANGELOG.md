@@ -4,7 +4,16 @@ All notable changes to the **KiranaLang VS Code Extension (`kirana-vscode`)** ar
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.7.0] - 2027-01-01
+
+### Added
+- **Interactive Visual Pin-Mux & Board Map Custom Editor (`*.map.json`)**: Space-maximized split workspace with interactive 2-sided DIP and 4-sided QFN/LQFP SVG chip diagrams, click-on-chip alternate-function quick assignment, pin search/filtering, and compact icon-only toolbar.
+- **Optional Chip Catalog Validation & One-Click Auto-Fix**: Validates unknown pins, alternate-function mismatches (with valid pin hints), duplicate physical pin conflicts across all interfaces, Flash/RAM/clock limits, and MMIO `base`/`bit` register mismatches (works cleanly with or without `board.catalog.json`).
+- **Embedded Syntax, Offline Schemas & Build Commands**: Added syntax highlighting & snippets for zero-GC sized types (`u8`..`usize`, `f32`, `f64`, `void`, `array`) and hardware handles (`Pin`, `Uart`, `I2c`, `Spi`, `Pwm`, `Adc`, `Delay`), offline JSON Schema IntelliSense for `board.map.json` and `kirana.json`, and `Build Native Binary` / `Build Embedded Firmware (.bin / .hex / .elf / .a)` commands.
+- **Dedicated KiranaDoc Portal**: Standalone documentation site at https://rvanveshana.github.io/kirana-vscode/latest/ with 6 guides and 5 live UI screenshots.
+- **Real Logical Test Suite (`test/boardMap.test.js`)**: 19 real Node.js tests covering no-catalog & catalog validation, full CRUD mutations, DIP/QFN chip layout, and cross-board verification.
+
+## [0.6.1] - 2026-12-31
 
 ### Security
 - Declared `capabilities.untrustedWorkspaces: "limited"` and marked executable/runtime settings (`kirana.cliPath`, `kirana.lspPath`, `kirana.lint.executablePath`, `kirana.wasmUrl`) as restricted in untrusted workspaces.

@@ -1,7 +1,7 @@
 {
   "name": "Kirana VS Code",
-  "version": "v0.6",
-  "versions": ["latest", "v0.6"],
+  "version": "v0.7",
+  "versions": ["latest", "v0.7", "v0.6"],
   "versionGranularity": "minor",
   "description": "Official VS Code IDE extension for KiranaLang — trilingual syntax, multi-file LSP, visual DAP debugger, live KiranaLint, WASM Web runner, and interactive Visual Pin-Mux Board Map Editor.",
   "author": "Ravikirana Byadarahalli",

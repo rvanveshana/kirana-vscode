@@ -54,8 +54,8 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           DISPLAY_NAME: KiranaLang VS Code Extension
-          TAGLINE: Official VS Code IDE extension for KiranaLang with live KiranaLint diagnostics, type-aware LSP, and native DAP debugging.
-          DOCS_URL: https://rvanveshana.github.io/kiranalang/
+          TAGLINE: Official VS Code IDE extension for KiranaLang with trilingual & embedded syntax, type-aware LSP, native DAP debugging, live KiranaLint, and Visual Pin-Mux Board Map Editor.
+          DOCS_URL: https://rvanveshana.github.io/kirana-vscode/latest/
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"

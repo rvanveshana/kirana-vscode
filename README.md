@@ -1,6 +1,6 @@
 # KiranaLang for Visual Studio Code
 
-[![Version](https://img.shields.io/badge/version-0.6.0-14b8a6.svg)](https://github.com/rvanveshana/kirana-vscode/releases)
+[![Version](https://img.shields.io/badge/version-0.7.0-14b8a6.svg)](https://github.com/rvanveshana/kirana-vscode/releases)
 [![Docs](https://img.shields.io/badge/docs-Kirana%20VS%20Code-0ea5e9.svg)](https://rvanveshana.github.io/kirana-vscode/latest/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Sponsor: RV Anveshana](https://img.shields.io/badge/sponsor-RV%20Anveshana-8b5cf6.svg)](https://rvanveshana.com)
@@ -18,7 +18,7 @@ Works on **Desktop VS Code** (Windows, Linux, macOS) and **VS Code for the Web**
 - **VS Code Marketplace**: Search for **KiranaLang** (`rvanveshana.kiranalang`) in the Extensions view (`Ctrl+Shift+X`).
 - **From a GitHub Release (`.vsix`)**: Download the `.vsix` package from [Releases](https://github.com/rvanveshana/kirana-vscode/releases) and run:
   ```bash
-  code --install-extension kiranalang-0.6.0.vsix
+  code --install-extension kiranalang-0.7.0.vsix
   ```
 
 ### 2. Install the KiranaLang Toolchain (Desktop)
