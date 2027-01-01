@@ -1,6 +1,9 @@
 .vscode/**
 .vscode-test/**
 .github/**
+docs/**
+site/**
+kiranadoc.json
 test/**
 *.vsix
 .gitignore

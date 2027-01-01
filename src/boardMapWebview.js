@@ -312,20 +312,21 @@ function renderBoardMapHtml(nonce, mapObj, catalogObj, validation) {
     } else {
       const side = Math.max(layout.left.length, layout.right.length, layout.top.length, layout.bottom.length, 4);
       const step = 24;
-      const body = Math.max(190, side * step + 28);
-      const pad = 115;
-      const w = body + pad * 2;
-      const h = body + pad * 2;
+      const body = Math.max(196, side * step + 28);
+      const padX = 175;
+      const padY = 148;
+      const w = body + padX * 2;
+      const h = body + padY * 2;
       svg += '<svg viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '">';
-      svg += '<rect x="' + pad + '" y="' + pad + '" width="' + body + '" height="' + body + '" rx="10" fill="#27272a" stroke="#52525b" stroke-width="1.5"/>';
-      svg += '<circle cx="' + (pad + 14) + '" cy="' + (pad + 14) + '" r="4" fill="#a1a1aa"/>';
-      svg += '<text x="' + (pad + body / 2) + '" y="' + (pad + body / 2 - 6) + '" text-anchor="middle" fill="#e4e4e7" font-size="13" font-weight="700">' + esc(data.catalog.mcu) + '</text>';
-      svg += '<text x="' + (pad + body / 2) + '" y="' + (pad + body / 2 + 10) + '" text-anchor="middle" fill="#a1a1aa" font-size="10">' + esc(data.catalog.package) + ' · ' + esc(data.catalog.architecture) + '</text>';
+      svg += '<rect x="' + padX + '" y="' + padY + '" width="' + body + '" height="' + body + '" rx="10" fill="#27272a" stroke="#52525b" stroke-width="1.5"/>';
+      svg += '<circle cx="' + (padX + 14) + '" cy="' + (padY + 14) + '" r="4" fill="#a1a1aa"/>';
+      svg += '<text x="' + (padX + body / 2) + '" y="' + (padY + body / 2 - 6) + '" text-anchor="middle" fill="#e4e4e7" font-size="13" font-weight="700">' + esc(data.catalog.mcu) + '</text>';
+      svg += '<text x="' + (padX + body / 2) + '" y="' + (padY + body / 2 + 10) + '" text-anchor="middle" fill="#a1a1aa" font-size="10">' + esc(data.catalog.package) + ' · ' + esc(data.catalog.architecture) + '</text>';
 
       const drawHoriz = (pins, isLeft) => {
         pins.forEach((p, i) => {
-          const y = pad + 20 + i * step;
-          const x = isLeft ? pad - 50 : pad + body + 2;
+          const y = padY + 20 + i * step;
+          const x = isLeft ? padX - 50 : padX + body + 2;
           const col = pinColor(p.pin);
           const u = usage[p.pin.toUpperCase()];
           const sel = ui.selectedPin === p.pin ? ' selected' : '';
@@ -333,14 +334,14 @@ function renderBoardMapHtml(nonce, mapObj, catalogObj, validation) {
           svg += '<g class="svg-pin' + sel + '" data-chip-pin="' + esc(p.pin) + '" opacity="' + op + '">';
           svg += '<rect class="pin-box" x="' + x + '" y="' + (y - 8) + '" width="48" height="16" rx="3" fill="' + col + '" fill-opacity="0.22" stroke="' + col + '"/>';
           svg += '<text x="' + (x + 24) + '" y="' + (y + 3) + '" text-anchor="middle" fill="#f4f4f5" font-size="9.5" font-weight="600">' + esc(p.pin) + '</text>';
-          if (u) svg += '<text x="' + (isLeft ? x - 5 : x + 53) + '" y="' + (y + 3) + '" text-anchor="' + (isLeft ? 'end' : 'start') + '" fill="' + col + '" font-size="9">' + esc(u.owners[0]) + '</text>';
+          if (u) svg += '<text x="' + (isLeft ? x - 6 : x + 54) + '" y="' + (y + 3) + '" text-anchor="' + (isLeft ? 'end' : 'start') + '" fill="' + col + '" font-size="9.5">' + esc(u.owners[0]) + '</text>';
           svg += '<title>' + esc(p.pin + ': ' + (p.functions || []).join(', ')) + '</title></g>';
         });
       };
       const drawVert = (pins, isTop) => {
         pins.forEach((p, i) => {
-          const x = pad + 20 + i * step;
-          const y = isTop ? pad - 50 : pad + body + 2;
+          const x = padX + 20 + i * step;
+          const y = isTop ? padY - 50 : padY + body + 2;
           const col = pinColor(p.pin);
           const u = usage[p.pin.toUpperCase()];
           const sel = ui.selectedPin === p.pin ? ' selected' : '';
@@ -348,7 +349,11 @@ function renderBoardMapHtml(nonce, mapObj, catalogObj, validation) {
           svg += '<g class="svg-pin' + sel + '" data-chip-pin="' + esc(p.pin) + '" opacity="' + op + '">';
           svg += '<rect class="pin-box" x="' + (x - 8) + '" y="' + y + '" width="16" height="48" rx="3" fill="' + col + '" fill-opacity="0.22" stroke="' + col + '"/>';
           svg += '<text x="' + x + '" y="' + (y + 24) + '" transform="rotate(-90 ' + x + ' ' + (y + 24) + ')" text-anchor="middle" fill="#f4f4f5" font-size="9" font-weight="600">' + esc(p.pin) + '</text>';
-          if (u) svg += '<text x="' + x + '" y="' + (isTop ? y - 6 : y + 58) + '" text-anchor="middle" fill="' + col + '" font-size="8.5">' + esc(u.owners[0]) + '</text>';
+          if (u) {
+            const ly = isTop ? y - 6 : y + 54;
+            const rot = isTop ? ('rotate(-90 ' + x + ' ' + ly + ')') : ('rotate(90 ' + x + ' ' + ly + ')');
+            svg += '<text x="' + x + '" y="' + ly + '" transform="' + rot + '" text-anchor="start" dominant-baseline="middle" fill="' + col + '" font-size="9">' + esc(u.owners[0]) + '</text>';
+          }
           svg += '<title>' + esc(p.pin + ': ' + (p.functions || []).join(', ')) + '</title></g>';
         });
       };
